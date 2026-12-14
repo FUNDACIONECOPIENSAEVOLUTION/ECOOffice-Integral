@@ -14,9 +14,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Install Android SDK and NDK
         run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -29,7 +30,7 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           export PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
           mkdir -p app/src/main/jniLibs
-          for item in "aarch64-linux-android arm64-v8a aarch64-linux-android35-clang" "armv7-linux-androideabi armeabi-v7a armv7a-linux-androideabi35-clang" "x86_64-linux-android x86_64 x86_64-linux-android35-clang"; do
+          for item in "aarch64-linux-android arm64-v8a aarch64-linux-android26-clang" "armv7-linux-androideabi armeabi-v7a armv7a-linux-androideabi35-clang" "x86_64-linux-android x86_64 x86_64-linux-android26-clang"; do
             read -r target abi linker <<< "$item"
             export CARGO_TARGET_$(echo "$target" | tr '[:lower:]-' '[:upper:]_')_LINKER="$linker"
             cargo build --release --manifest-path rust/Cargo.toml --target "$target"
@@ -40,6 +41,11 @@ jobs:
         run: |
           curl -fLsS https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /tmp
+      - name: Prepare original brand assets
+        run: |
+          mkdir -p app/src/main/res/drawable-nodpi
+          cp 'logo ecopiensa  traspaewncia.png' app/src/main/res/drawable-nodpi/foundation_logo.png
+          cp 'Ícono ECOOffice Integral con herramientas digitales.png' app/src/main/res/drawable-nodpi/ecooffice_icon.png
       - name: Build debug APK
         run: /tmp/gradle-8.9/bin/gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
