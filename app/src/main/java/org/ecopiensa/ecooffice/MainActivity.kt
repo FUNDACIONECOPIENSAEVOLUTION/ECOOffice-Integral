@@ -128,8 +128,9 @@ class MainActivity : ComponentActivity() {
           Text("Mantén pulsado o toca dos veces un archivo para abrir el menú radial.",fontSize=13.sp,color=Color(0xFFB2D5C5))
         }
         if(chosen == null) {
+        EcoConvertPanel()
         Text("Herramientas",fontWeight=FontWeight.SemiBold,fontSize=19.sp)
-        listOf("Documentos Word / ODT","Hojas Excel / CSV","Presentaciones","PDF","Escáner y OCR","Conversión de formatos").forEach { title ->
+        listOf("Documentos Word / ODT","Hojas Excel / CSV","Presentaciones","PDF","Escáner y OCR").forEach { title ->
           Row(Modifier.fillMaxWidth().background(panel,RoundedCornerShape(14.dp)).clickable {
              if(title.startsWith("Escáner")) dialog="OCR pendiente: por ahora puedes importar una imagen desde el selector de archivos."
              else if(title.startsWith("Conversión")) dialog="La conversión aún no está implementada en esta versión."
