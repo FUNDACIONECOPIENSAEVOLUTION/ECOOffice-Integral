@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
@@ -58,7 +59,7 @@ internal fun readDocxText(input: java.io.InputStream): String {
 }
 
 @Composable
-internal fun EcoWordReader(uri: Uri) {
+internal fun EcoWordReader(uri: Uri, zoom: Float = 1f) {
     val resolver = LocalContext.current.contentResolver
     var value by remember(uri) { mutableStateOf<String?>(null) }
     var failure by remember(uri) { mutableStateOf<String?>(null) }
@@ -75,5 +76,5 @@ internal fun EcoWordReader(uri: Uri) {
     Text("Solo lectura. No reproduce el diseño, imágenes ni formato original.")
     if (failure != null) Text("No se pudo abrir: " + failure)
     else if (value == null) CircularProgressIndicator()
-    else SelectionContainer { Text(value!!.ifBlank { "Documento sin texto" }) }
+    else SelectionContainer { Text(value!!.ifBlank { "Documento sin texto" }, fontSize = (16f * zoom).sp, lineHeight = (23f * zoom).sp) }
 }

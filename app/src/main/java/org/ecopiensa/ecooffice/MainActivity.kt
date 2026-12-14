@@ -25,6 +25,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.selection.SelectionContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.shape.CircleShape
@@ -89,8 +92,8 @@ class MainActivity : ComponentActivity() {
     MaterialTheme(colorScheme=darkColorScheme(primary=green,background=forest,surface=panel,onBackground=white,onSurface=white)) {
       var radial by remember { mutableStateOf(false) }
       var dialog by remember { mutableStateOf("") }
-      val pdfUri = chosen?.takeIf { displayName.endsWith(".pdf",true) || runCatching { contentResolver.getType(it) }.getOrNull()=="application/pdf" }
-      if(pdfUri != null) {
+      val openUri = chosen
+      if(openUri != null) {
         androidx.activity.compose.BackHandler { chosen=null; displayName="Ningún documento seleccionado" }
         Column(Modifier.fillMaxSize().background(forest).systemBarsPadding()) {
           Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -98,7 +101,7 @@ class MainActivity : ComponentActivity() {
             Text(displayName,modifier=Modifier.weight(1f),maxLines=1)
             IconButton(onClick={radial=true}) { Icon(Icons.Default.MoreVert,"Acciones") }
           }
-          Box(Modifier.weight(1f).fillMaxWidth()) { key(pdfUri) { EcoPdfReader(pdfUri) } }
+          Box(Modifier.weight(1f).fillMaxWidth()) { key(openUri) { DocumentPreview(openUri, displayName) } }
         }
       } else Column(Modifier.fillMaxSize().background(forest).systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -114,29 +117,6 @@ class MainActivity : ComponentActivity() {
                 Icon(Icons.Default.FolderOpen,null); Spacer(Modifier.width(8.dp)); Text("Abrir archivo")
              }
           }
-        }
-        if(chosen!=null) {
-          Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(22.dp)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-              TextButton(onClick={chosen=null; displayName="Ningún documento seleccionado"}) { Text("Cerrar documento") }
-              Text(displayName, fontWeight=FontWeight.SemiBold,modifier=Modifier.pointerInput(displayName) { detectTapGestures(onLongPress={radial=true},onDoubleTap={radial=true}) })
-              Text("Tipo: "+NativeCore.classifySafe(displayName),fontSize=12.sp,color=green)
-              Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick={radial=true}) { Text("Menú radial") }
-                OutlinedButton(onClick={
-                   val share=Intent(Intent.ACTION_SEND).apply {
-                       type=contentResolver.getType(chosen!!) ?: "*/*"
-                       putExtra(Intent.EXTRA_STREAM,chosen)
-                       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                   }
-                   startActivity(Intent.createChooser(share,"Compartir"))
-                }) { Text("Compartir") }
-              }
-              FilePreview(chosen!!,displayName)
-            }
-          }
-        } else {
-          Text("Mantén pulsado o toca dos veces un archivo para abrir el menú radial.",fontSize=13.sp,color=Color(0xFFB2D5C5))
         }
         if(chosen == null) {
         EcoUpdatePanel()
@@ -171,22 +151,90 @@ class MainActivity : ComponentActivity() {
  }
 }
 
-@Composable private fun FilePreview(uri: Uri,name: String) {
- val ctx=LocalContext.current
- val lower=name.lowercase()
- when {
-   lower.endsWith(".docx") || ctx.contentResolver.getType(uri) == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> EcoWordReader(uri)
-   lower.endsWith(".txt") || lower.endsWith(".csv") || lower.endsWith(".md") -> {
-     val value=remember(uri) { runCatching { ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText().take(12000) } ?: "" }.getOrDefault("No se pudo leer") }
-     Text(value,fontSize=12.sp,maxLines=14)
-   }
-   lower.endsWith(".pdf") || ctx.contentResolver.getType(uri) == "application/pdf" -> {
-      EcoPdfReader(uri)
-   }
-   lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> {
-      val bitmap=remember(uri) { runCatching { ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
-      if(bitmap!=null) Image(bitmap.asImageBitmap(),"Imagen",modifier=Modifier.fillMaxWidth().heightIn(max=350.dp)) else Text("No se pudo abrir la imagen.")
-   }
-   else -> Text("Archivo seleccionado. Visor y editor de este formato pendientes de integración.",fontSize=12.sp)
- }
+@Composable
+private fun DocumentPreview(uri: Uri, name: String) {
+    val resolver = LocalContext.current.contentResolver
+    val lower = name.lowercase()
+    val mime = remember(uri) { runCatching { resolver.getType(uri) }.getOrNull() }
+    if (lower.endsWith(".pdf") || mime == "application/pdf") {
+        EcoPdfReader(uri)
+        return
+    }
+    var zoom by remember(uri) { mutableStateOf(1f) }
+    val horizontal = rememberScrollState()
+    val vertical = rememberScrollState()
+    LaunchedEffect(zoom) { if (zoom == 1f) horizontal.scrollTo(0) }
+    Column(Modifier.fillMaxSize()) {
+        DocumentZoomBar(zoom, { zoom = it })
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val viewportWidth = maxWidth
+            Box(Modifier.fillMaxSize().documentGestures { factor, pan ->
+                zoom = documentZoom(zoom, factor)
+                horizontal.dispatchRawDelta(-pan.x)
+                vertical.dispatchRawDelta(-pan.y)
+            }.horizontalScroll(horizontal).verticalScroll(vertical)) {
+                Column(Modifier.width(viewportWidth * zoom).padding(12.dp)) {
+                    when {
+                        lower.endsWith(".docx") || mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> EcoWordReader(uri, zoom)
+                        lower.endsWith(".txt") || lower.endsWith(".csv") || lower.endsWith(".md") || mime == "text/plain" || mime == "text/csv" -> {
+                            var value by remember(uri) { mutableStateOf<String?>(null) }
+                            var failure by remember(uri) { mutableStateOf<String?>(null) }
+                            var truncated by remember(uri) { mutableStateOf(false) }
+                            LaunchedEffect(uri) {
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        val input = resolver.openInputStream(uri) ?: error("Archivo inaccesible")
+                                        input.bufferedReader().use { reader ->
+                                            val out = StringBuilder()
+                                            val buf = CharArray(4096)
+                                            while (out.length <= 500000) {
+                                                val n = reader.read(buf, 0, minOf(buf.size, 500001 - out.length))
+                                                if (n < 0) break
+                                                out.append(buf, 0, n)
+                                            }
+                                            out.toString()
+                                        }
+                                    }
+                                    truncated = result.length > 500000
+                                    value = result.take(500000)
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: Exception) { failure = e.message ?: "No se pudo leer" }
+                            }
+                            if (failure != null) Text(failure!!)
+                            else if (value == null) CircularProgressIndicator()
+                            else {
+                                if (truncated) Text("Vista limitada a los primeros 500.000 caracteres.")
+                                SelectionContainer { Text(value!!.ifBlank { "Archivo vacío" }, fontSize = (15f * zoom).sp, lineHeight = (21f * zoom).sp) }
+                            }
+                        }
+                        lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || mime?.startsWith("image/") == true -> {
+                            var bitmap by remember(uri) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                            var failed by remember(uri) { mutableStateOf(false) }
+                            LaunchedEffect(uri) {
+                                try {
+                                    bitmap = withContext(Dispatchers.IO) {
+                                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                                        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Imagen inválida" }
+                                        var sample = 1
+                                        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
+                                        resolver.openInputStream(uri)?.use {
+                                            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                                        }
+                                    }
+                                    failed = bitmap == null
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: Exception) { failed = true }
+                            }
+                            val image = bitmap
+                            if (image != null) Image(image.asImageBitmap(), "Imagen", Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height))
+                            else if (failed) Text("No se pudo abrir la imagen.")
+                            else CircularProgressIndicator()
+                        }
+                        else -> Text("Visor y editor de este formato pendientes de integración.")
+                    }
+                }
+            }
+        }
+    }
 }

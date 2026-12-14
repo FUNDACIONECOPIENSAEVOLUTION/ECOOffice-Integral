@@ -75,12 +75,7 @@ internal fun EcoPdfReader(uri: Uri) {
         catch(e: Exception) { error = e.message ?: "Error de lectura" }
     }
     Column(Modifier.fillMaxSize().background(Color(0xFF343434))) {
-        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp), verticalAlignment=Alignment.CenterVertically) {
-            Text(if(count>0) "${list.firstVisibleItemIndex+1} / $count" else "PDF", modifier=Modifier.weight(1f))
-            TextButton(onClick={zoom=(zoom-.25f).coerceAtLeast(1f)}) { Text("−") }
-            TextButton(onClick={zoom=1f}) { Text("${(zoom*100).toInt()}%") }
-            TextButton(onClick={zoom=(zoom+.25f).coerceAtMost(3f)}) { Text("+") }
-        }
+        DocumentZoomBar(zoom, { zoom = it }, if(count>0) "${list.firstVisibleItemIndex+1} / $count" else "PDF")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             TextButton(enabled=!busy && count>0,onClick={exportText.launch("ECOOffice-texto.txt")}) { Text("Extraer texto") }
             TextButton(enabled=!busy && count>0,onClick={targetPage=list.firstVisibleItemIndex; note=""; edit=true}) { Text("Agregar texto") }
@@ -95,7 +90,12 @@ internal fun EcoPdfReader(uri: Uri) {
         else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val width = maxWidth
             val horizontal = rememberScrollState()
-            Box(Modifier.fillMaxSize().horizontalScroll(horizontal)) {
+            LaunchedEffect(zoom) { if (zoom == 1f) horizontal.scrollTo(0) }
+            Box(Modifier.fillMaxSize().documentGestures { factor, pan ->
+                zoom = documentZoom(zoom, factor)
+                horizontal.dispatchRawDelta(-pan.x)
+                list.dispatchRawDelta(-pan.y)
+            }.horizontalScroll(horizontal)) {
                 LazyColumn(state=list, modifier=Modifier.width(width*zoom).fillMaxHeight(), verticalArrangement=Arrangement.spacedBy(8.dp), contentPadding=PaddingValues(vertical=4.dp)) {
                     items(count, key={it}) { index ->
                         var image by remember(uri,index) { mutableStateOf<Bitmap?>(null) }
