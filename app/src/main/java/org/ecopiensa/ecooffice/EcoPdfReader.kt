@@ -1,5 +1,8 @@
 package org.ecopiensa.ecooffice
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.launch
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
@@ -23,7 +26,38 @@ import kotlinx.coroutines.sync.withLock
 
 @Composable
 internal fun EcoPdfReader(uri: Uri) {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val scope = rememberCoroutineScope()
+    var note by remember(uri) { mutableStateOf("") }
+    var edit by remember(uri) { mutableStateOf(false) }
+    var status by remember(uri) { mutableStateOf("") }
+    var busy by remember(uri) { mutableStateOf(false) }
+    var targetPage by remember(uri) { mutableStateOf(0) }
+    val exportText = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { target ->
+        if(target != null) {
+            busy=true
+            scope.launch {
+                try { withContext(Dispatchers.IO) { EcoPdfTools.extractText(context,uri,target) }; status="Texto exportado" }
+                catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                catch(e:Exception) { status="Error: "+e.message }
+                finally { busy=false }
+            }
+        }
+    }
+    val saveNote = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { target ->
+        if(target != null) {
+            val text=note
+            val page=targetPage
+            busy=true
+            scope.launch {
+                try { withContext(Dispatchers.IO) { EcoPdfTools.addText(context,uri,target,page,text) }; status="Copia PDF guardada" }
+                catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                catch(e:Exception) { status="Error: "+e.message }
+                finally { busy=false }
+            }
+        }
+    }
     val lock = remember(uri) { Mutex() }
     var count by remember(uri) { mutableStateOf(0) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
@@ -47,6 +81,15 @@ internal fun EcoPdfReader(uri: Uri) {
             TextButton(onClick={zoom=1f}) { Text("${(zoom*100).toInt()}%") }
             TextButton(onClick={zoom=(zoom+.25f).coerceAtMost(3f)}) { Text("+") }
         }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            TextButton(enabled=!busy && count>0,onClick={exportText.launch("ECOOffice-texto.txt")}) { Text("Extraer texto") }
+            TextButton(enabled=!busy && count>0,onClick={targetPage=list.firstVisibleItemIndex; note=""; edit=true}) { Text("Agregar texto") }
+        }
+        if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(status.isNotBlank()) Text(status)
+        if(edit) AlertDialog(onDismissRequest={edit=false},title={Text("Texto en página ${targetPage+1}")},text={
+            Column { Text("Se añade al margen inferior de una copia PDF."); OutlinedTextField(value=note,onValueChange={note=it.take(120)},singleLine=true) }
+        },confirmButton={TextButton(enabled=note.isNotBlank(),onClick={edit=false; saveNote.launch("ECOOffice-editado.pdf")}) { Text("Guardar copia") }},dismissButton={TextButton(onClick={edit=false}) { Text("Cancelar") }})
         if(error != null) Text(error!!)
         else if(count == 0) CircularProgressIndicator()
         else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
