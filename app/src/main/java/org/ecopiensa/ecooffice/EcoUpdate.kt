@@ -21,7 +21,7 @@ import java.security.MessageDigest
 
 internal object EcoUpdate {
     private const val repo = "FUNDACIONECOPIENSAEVOLUTION/ECOOffice-Integral"
-    data class Release(val tag:String,val url:String,val digest:String)
+    data class Release(val tag:String,val url:String,val digest:String,val versionCode:Long)
     private fun connect(url:String): HttpsURLConnection {
         val u=URL(url)
         require(u.protocol=="https" && u.host in setOf("api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"))
@@ -59,7 +59,9 @@ internal object EcoUpdate {
                 require(digest.matches(Regex("sha256:[0-9a-fA-F]{64}"))) { "La publicación no incluye SHA-256" }
                 val url=asset.getString("browser_download_url")
                 require(url.startsWith("https://github.com/"+repo+"/releases/download/"))
-                return Release(json.getString("tag_name"),url,digest.substringAfter(":"))
+                val tag=json.getString("tag_name")
+                val code=Regex("^android-v([0-9]+)$").matchEntire(tag)?.groupValues?.get(1)?.toLongOrNull() ?: error("Etiqueta de versión incompatible")
+                return Release(tag,url,digest.substringAfter(":"),code)
             }
         }
         error("No hay APK oficial en la publicación estable")
@@ -69,6 +71,11 @@ internal object EcoUpdate {
         val buf=ByteArray(8192)
         while(true) { val n=read(buf); if(n<0) break; require(out.size()+n<=max); out.write(buf,0,n) }
         return out.toByteArray()
+    }
+    @Suppress("DEPRECATION")
+    fun installedVersion(context:Context):Long {
+        val info=context.packageManager.getPackageInfo(context.packageName,0)
+        return if(Build.VERSION.SDK_INT>=28) info.longVersionCode else info.versionCode.toLong()
     }
     @Suppress("DEPRECATION")
     fun verify(context:Context,file:File) {
@@ -85,6 +92,7 @@ internal object EcoUpdate {
         require(!old.isNullOrEmpty() && !fresh.isNullOrEmpty() && old.toSet()==fresh.toSet()) { "Firma distinta: instalación bloqueada" }
     }
     fun download(context:Context,release:Release):File {
+        require(release.versionCode>installedVersion(context)) { "Ya tienes esta versión o una superior" }
         val dir=File(context.cacheDir,"updates").apply { mkdirs() }
         val file=File.createTempFile("ecooffice-",".apk",dir)
         try {
@@ -109,11 +117,23 @@ internal fun EcoUpdatePanel() {
     var apk by remember { mutableStateOf<File?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    val installed=remember { EcoUpdate.installedVersion(context) }
     Text("ECOUpdate · Actualizaciones")
+    Text("Versión instalada: "+installed)
+    LaunchedEffect(Unit) {
+        busy=true
+        try {
+            val latest=withContext(Dispatchers.IO) { EcoUpdate.latest() }
+            if(latest.versionCode>installed) { release=latest; status="Actualización disponible: "+latest.tag }
+            else status="ECOOffice está actualizado"
+        } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+        catch(e:Exception) { status="Consulta automática no disponible: "+e.message }
+        finally { busy=false }
+    }
     OutlinedButton(enabled=!busy,onClick={
-        busy=true; release=null; apk=null
+        busy=true; release=null; apk?.delete(); apk=null
         scope.launch {
-            try { release=withContext(Dispatchers.IO) { EcoUpdate.latest() }; status="Publicación: "+release?.tag }
+            try { val latest=withContext(Dispatchers.IO) { EcoUpdate.latest() }; if(latest.versionCode>installed) { release=latest; status="Actualización disponible: "+latest.tag } else status="ECOOffice está actualizado" }
             catch(e:kotlinx.coroutines.CancellationException) { throw e }
             catch(e:Exception) { status=e.message ?: "Error de conexión" }
             finally { busy=false }
@@ -123,7 +143,7 @@ internal fun EcoUpdatePanel() {
         OutlinedButton(enabled=!busy,onClick={
             busy=true
             scope.launch {
-                try { apk=withContext(Dispatchers.IO) { EcoUpdate.download(context,r) }; status="APK verificado" }
+                try { apk?.delete(); apk=null; apk=withContext(Dispatchers.IO) { EcoUpdate.download(context,r) }; status="APK verificado" }
                 catch(e:kotlinx.coroutines.CancellationException) { throw e }
                 catch(e:Exception) { status=e.message ?: "Error de descarga" }
                 finally { busy=false }
