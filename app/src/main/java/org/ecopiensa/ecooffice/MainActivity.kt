@@ -60,10 +60,10 @@ class MainActivity : ComponentActivity() {
     if (incoming == null) return
 
     val uri: Uri? = when (incoming.action) {
-        Intent.ACTION_VIEW -> incoming.data
+        Intent.ACTION_VIEW -> incoming.data ?: incoming.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
         Intent.ACTION_SEND -> {
             @Suppress("DEPRECATION")
-            incoming.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            incoming.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: incoming.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
         }
         else -> null
     }
@@ -162,6 +162,7 @@ class MainActivity : ComponentActivity() {
  val ctx=LocalContext.current
  val lower=name.lowercase()
  when {
+   lower.endsWith(".docx") || ctx.contentResolver.getType(uri) == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> EcoWordReader(uri)
    lower.endsWith(".txt") || lower.endsWith(".csv") || lower.endsWith(".md") -> {
      val value=remember(uri) { runCatching { ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText().take(12000) } ?: "" }.getOrDefault("No se pudo leer") }
      Text(value,fontSize=12.sp,maxLines=14)
