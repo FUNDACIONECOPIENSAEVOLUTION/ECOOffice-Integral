@@ -26,6 +26,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.shape.CircleShape
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.Image
 import android.graphics.BitmapFactory
 
@@ -57,9 +61,9 @@ class MainActivity : ComponentActivity() {
     MaterialTheme(colorScheme=darkColorScheme(primary=green,background=forest,surface=panel,onBackground=white,onSurface=white)) {
       var radial by remember { mutableStateOf(false) }
       var dialog by remember { mutableStateOf("") }
-      Column(Modifier.fillMaxSize().background(forest).padding(20.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
+      Column(Modifier.fillMaxSize().background(forest).systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
-          Icon(Icons.Default.Description,null,tint=green,modifier=Modifier.size(38.dp))
+          Image(painterResource(R.drawable.foundation_logo),"Fundación Ecopiensa Evolution",modifier=Modifier.size(48.dp))
           Spacer(Modifier.width(12.dp))
           Column { Text("ECOOffice",fontSize=27.sp,fontWeight=FontWeight.Bold); Text("Integral · Fundación Ecopiensa Evolution",fontSize=11.sp,color=green) }
         }
@@ -106,8 +110,8 @@ class MainActivity : ComponentActivity() {
         }
       }
       if(radial) AlertDialog(onDismissRequest={radial=false},title={Text("Acciones rápidas")},text={
-        Column { listOf("Abrir vista previa","Compartir","Información","Convertir (próximamente)","OCR (próximamente)").forEach { op ->
-          TextButton(onClick={
+        BoxWithConstraints(Modifier.fillMaxWidth().height(270.dp)) { val radius = (maxWidth / 2 - 42.dp).coerceAtMost(92.dp); val actions = listOf("Vista previa","Compartir","Información"); actions.forEachIndexed { index, op -> val angle = (index * 120 - 90) * Math.PI / 180;
+          FilledTonalButton(modifier=Modifier.align(Alignment.Center).offset(x=radius*cos(angle).toFloat(),y=radius*sin(angle).toFloat()),onClick={
             radial=false
             if(op=="Compartir" && chosen!=null) {
               val share=Intent(Intent.ACTION_SEND).apply { type=contentResolver.getType(chosen!!) ?: "*/*"; putExtra(Intent.EXTRA_STREAM,chosen); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
