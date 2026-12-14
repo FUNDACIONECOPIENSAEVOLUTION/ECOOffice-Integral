@@ -21,12 +21,14 @@ import java.util.zip.ZipEntry
 internal object EcoConversions {
     fun imagesToPdf(resolver: ContentResolver, images: List<Uri>, target: Uri) {
         require(images.isNotEmpty() && images.size <= 100)
+        require(target !in images) { "El destino no puede ser una imagen original" }
         val doc = PdfDocument()
+        val retained = mutableListOf<Bitmap>()
         try {
             images.forEachIndexed { index, uri ->
                 val bitmap = if (android.os.Build.VERSION.SDK_INT >= 28) {
                     ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
-                        val ratio = minOf(1f, 1800f / maxOf(info.size.width, info.size.height))
+                        val ratio = minOf(1f, minOf(1800f, 6000f / kotlin.math.sqrt(images.size.toFloat())) / maxOf(info.size.width, info.size.height))
                         decoder.setTargetSize((info.size.width * ratio).toInt().coerceAtLeast(1), (info.size.height * ratio).toInt().coerceAtLeast(1))
                         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     }
@@ -35,21 +37,22 @@ internal object EcoConversions {
                     resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
                     require(opts.outWidth > 0 && opts.outHeight > 0)
                     var sample = 1
-                    while (maxOf(opts.outWidth, opts.outHeight) / sample > 1800) sample *= 2
+                    while (maxOf(opts.outWidth, opts.outHeight) / sample > minOf(1800f, 6000f / kotlin.math.sqrt(images.size.toFloat()))) sample *= 2
                     opts.inJustDecodeBounds = false
                     opts.inSampleSize = sample
                     resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
                         ?: throw IllegalArgumentException("Imagen ilegible")
                 }
-                try {
+                retained.add(bitmap)
+                run {
                     val page = doc.startPage(PdfDocument.PageInfo.Builder(bitmap.width, bitmap.height, index + 1).create())
                     try { page.canvas.drawBitmap(bitmap, null, Rect(0, 0, bitmap.width, bitmap.height), null) }
                     finally { doc.finishPage(page) }
-                } finally { bitmap.recycle() }
+                }
             }
             val out = resolver.openOutputStream(target, "wt") ?: throw IllegalStateException("Sin acceso de escritura")
             out.use { doc.writeTo(it) }
-        } finally { doc.close() }
+        } finally { doc.close(); retained.forEach { it.recycle() } }
     }
 
     fun pdfToImages(resolver: ContentResolver, source: Uri, target: Uri) {
