@@ -55,8 +55,36 @@ class MainActivity : ComponentActivity() {
     }
     return uri.lastPathSegment ?: "Documento"
  }
+
+ private fun receiveExternalDocument(incoming: Intent?) {
+    if (incoming == null) return
+
+    val uri: Uri? = when (incoming.action) {
+        Intent.ACTION_VIEW -> incoming.data
+        Intent.ACTION_SEND -> {
+            @Suppress("DEPRECATION")
+            incoming.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        }
+        else -> null
+    }
+
+    if (uri != null && uri.scheme == "content") {
+        chosen = uri
+        displayName = runCatching {
+            queryName(uri)
+        }.getOrDefault("Documento")
+    }
+ }
+
+ override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    receiveExternalDocument(intent)
+ }
+
  override fun onCreate(savedInstanceState: Bundle?) {
    super.onCreate(savedInstanceState)
+   receiveExternalDocument(intent)
    setContent {
     MaterialTheme(colorScheme=darkColorScheme(primary=green,background=forest,surface=panel,onBackground=white,onSurface=white)) {
       var radial by remember { mutableStateOf(false) }
