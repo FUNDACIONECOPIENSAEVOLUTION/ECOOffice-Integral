@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
           Spacer(Modifier.width(12.dp))
           Column { Text("ECOOffice",fontSize=27.sp,fontWeight=FontWeight.Bold); Text("Integral · Fundación Ecopiensa Evolution",fontSize=11.sp,color=green) }
         }
-        Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(24.dp)) {
+        if(chosen == null) Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(24.dp)) {
           Column(Modifier.fillMaxWidth().padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
              Text("Tu oficina en una aplicación",fontWeight=FontWeight.Bold,fontSize=20.sp)
              Text("Abrir, visualizar y compartir archivos; núcleo Rust nativo. Las funciones avanzadas se incorporarán por etapas.",fontSize=13.sp)
@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
         if(chosen!=null) {
           Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(22.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+              TextButton(onClick={chosen=null; displayName="Ningún documento seleccionado"}) { Text("Cerrar documento") }
               Text(displayName, fontWeight=FontWeight.SemiBold,modifier=Modifier.pointerInput(displayName) { detectTapGestures(onLongPress={radial=true},onDoubleTap={radial=true}) })
               Text("Tipo: "+NativeCore.classifySafe(displayName),fontSize=12.sp,color=green)
               Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -126,6 +127,7 @@ class MainActivity : ComponentActivity() {
         } else {
           Text("Mantén pulsado o toca dos veces un archivo para abrir el menú radial.",fontSize=13.sp,color=Color(0xFFB2D5C5))
         }
+        if(chosen == null) {
         Text("Herramientas",fontWeight=FontWeight.SemiBold,fontSize=19.sp)
         listOf("Documentos Word / ODT","Hojas Excel / CSV","Presentaciones","PDF","Escáner y OCR","Conversión de formatos").forEach { title ->
           Row(Modifier.fillMaxWidth().background(panel,RoundedCornerShape(14.dp)).clickable {
@@ -136,6 +138,7 @@ class MainActivity : ComponentActivity() {
              Icon(Icons.Default.Description,null,tint=green); Spacer(Modifier.width(12.dp)); Text(title)
           }
         }
+      }
       }
       if(radial) AlertDialog(onDismissRequest={radial=false},title={Text("Acciones rápidas")},text={
         BoxWithConstraints(Modifier.fillMaxWidth().height(270.dp)) { val radius = (maxWidth / 2 - 42.dp).coerceAtMost(92.dp); val actions = listOf("Vista previa","Compartir","Información"); actions.forEachIndexed { index, op -> val angle = (index * 120 - 90) * Math.PI / 180;
@@ -163,19 +166,8 @@ class MainActivity : ComponentActivity() {
      val value=remember(uri) { runCatching { ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText().take(12000) } ?: "" }.getOrDefault("No se pudo leer") }
      Text(value,fontSize=12.sp,maxLines=14)
    }
-   lower.endsWith(".pdf") -> {
-      val page=remember(uri) { runCatching {
-        ctx.contentResolver.openFileDescriptor(uri,"r")?.use { fd ->
-          PdfRenderer(fd).use { renderer ->
-            if(renderer.pageCount>0) renderer.openPage(0).use { p ->
-              android.graphics.Bitmap.createBitmap(p.width,p.height,android.graphics.Bitmap.Config.ARGB_8888).also { bmp ->
-                p.render(bmp,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-              }
-            } else null
-          }
-        }
-      }.getOrNull() }
-      if(page!=null) Image(page.asImageBitmap(),"Primera página PDF",modifier=Modifier.fillMaxWidth().heightIn(max=350.dp)) else Text("No se pudo visualizar el PDF.")
+   lower.endsWith(".pdf") || ctx.contentResolver.getType(uri) == "application/pdf" -> {
+      EcoPdfReader(uri)
    }
    lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> {
       val bitmap=remember(uri) { runCatching { ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
