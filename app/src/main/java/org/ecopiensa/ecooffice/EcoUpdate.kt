@@ -1,0 +1,149 @@
+package org.ecopiensa.ecooffice
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import java.security.MessageDigest
+
+internal object EcoUpdate {
+    private const val repo = "FUNDACIONECOPIENSAEVOLUTION/ECOOffice-Integral"
+    data class Release(val tag:String,val url:String,val digest:String)
+    private fun connect(url:String): HttpsURLConnection {
+        val u=URL(url)
+        require(u.protocol=="https" && u.host in setOf("api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"))
+        return (u.openConnection() as HttpsURLConnection).apply {
+            connectTimeout=15000; readTimeout=30000; instanceFollowRedirects=false
+            setRequestProperty("User-Agent","ECOOffice-Update")
+        }
+    }
+    private fun <T> read(url:String, block:(java.io.InputStream)->T):T {
+        var next=url
+        repeat(6) {
+            val c=connect(next)
+            try {
+                val code=c.responseCode
+                if(code in listOf(301,302,303,307,308)) {
+                    next=URL(URL(next),c.getHeaderField("Location") ?: error("Redirección inválida")).toString()
+                } else {
+                    require(code==200) { "GitHub HTTP "+code }
+                    return c.inputStream.use(block)
+                }
+            } finally { c.disconnect() }
+        }
+        error("Demasiadas redirecciones")
+    }
+    fun latest():Release {
+        val json=read("https://api.github.com/repos/"+repo+"/releases/latest") { input ->
+            val bytes=input.readNBytesCompat(1024*1024)
+            JSONObject(String(bytes,Charsets.UTF_8))
+        }
+        val assets=json.getJSONArray("assets")
+        for(i in 0 until assets.length()) {
+            val asset=assets.getJSONObject(i)
+            if(asset.optString("name")=="ECOOffice-Android.apk") {
+                val digest=asset.optString("digest")
+                require(digest.matches(Regex("sha256:[0-9a-fA-F]{64}"))) { "La publicación no incluye SHA-256" }
+                val url=asset.getString("browser_download_url")
+                require(url.startsWith("https://github.com/"+repo+"/releases/download/"))
+                return Release(json.getString("tag_name"),url,digest.substringAfter(":"))
+            }
+        }
+        error("No hay APK oficial en la publicación estable")
+    }
+    private fun java.io.InputStream.readNBytesCompat(max:Int):ByteArray {
+        val out=java.io.ByteArrayOutputStream()
+        val buf=ByteArray(8192)
+        while(true) { val n=read(buf); if(n<0) break; require(out.size()+n<=max); out.write(buf,0,n) }
+        return out.toByteArray()
+    }
+    @Suppress("DEPRECATION")
+    fun verify(context:Context,file:File) {
+        val pm=context.packageManager
+        val flags=if(Build.VERSION.SDK_INT>=28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val current=pm.getPackageInfo(context.packageName,flags)
+        val candidate=pm.getPackageArchiveInfo(file.absolutePath,flags) ?: error("APK inválido")
+        require(candidate.packageName==context.packageName) { "Paquete incorrecto" }
+        val oldVersion=if(Build.VERSION.SDK_INT>=28) current.longVersionCode else current.versionCode.toLong()
+        val newVersion=if(Build.VERSION.SDK_INT>=28) candidate.longVersionCode else candidate.versionCode.toLong()
+        require(newVersion>oldVersion) { "La versión no es superior a la instalada" }
+        val old=if(Build.VERSION.SDK_INT>=28) current.signingInfo?.apkContentsSigners else current.signatures
+        val fresh=if(Build.VERSION.SDK_INT>=28) candidate.signingInfo?.apkContentsSigners else candidate.signatures
+        require(!old.isNullOrEmpty() && !fresh.isNullOrEmpty() && old.toSet()==fresh.toSet()) { "Firma distinta: instalación bloqueada" }
+    }
+    fun download(context:Context,release:Release):File {
+        val dir=File(context.cacheDir,"updates").apply { mkdirs() }
+        val file=File.createTempFile("ecooffice-",".apk",dir)
+        try {
+            val hash=MessageDigest.getInstance("SHA-256")
+            read(release.url) { input ->
+                file.outputStream().use { out ->
+                    val buf=ByteArray(65536); var total=0L
+                    while(true) { val n=input.read(buf); if(n<0) break; total+=n; require(total<=250L*1024*1024) { "APK demasiado grande" }; hash.update(buf,0,n); out.write(buf,0,n) }
+                }
+            }
+            require(hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }.equals(release.digest,true)) { "SHA-256 incorrecto" }
+            verify(context,file)
+            return file
+        } catch(e:Exception) { file.delete(); throw e }
+    }
+}
+@Composable
+internal fun EcoUpdatePanel() {
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var release by remember { mutableStateOf<EcoUpdate.Release?>(null) }
+    var apk by remember { mutableStateOf<File?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    Text("ECOUpdate · Actualizaciones")
+    OutlinedButton(enabled=!busy,onClick={
+        busy=true; release=null; apk=null
+        scope.launch {
+            try { release=withContext(Dispatchers.IO) { EcoUpdate.latest() }; status="Publicación: "+release?.tag }
+            catch(e:kotlinx.coroutines.CancellationException) { throw e }
+            catch(e:Exception) { status=e.message ?: "Error de conexión" }
+            finally { busy=false }
+        }
+    }) { Text("Buscar actualización") }
+    release?.let { r ->
+        OutlinedButton(enabled=!busy,onClick={
+            busy=true
+            scope.launch {
+                try { apk=withContext(Dispatchers.IO) { EcoUpdate.download(context,r) }; status="APK verificado" }
+                catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                catch(e:Exception) { status=e.message ?: "Error de descarga" }
+                finally { busy=false }
+            }
+        }) { Text("Descargar y verificar") }
+    }
+    apk?.let { file ->
+        Button(onClick={
+            try {
+                if(!context.packageManager.canRequestPackageInstalls()) {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+context.packageName)))
+                    status="Autoriza esta fuente y vuelve a pulsar Instalar"
+                } else {
+                    EcoUpdate.verify(context,file)
+                    val uri=FileProvider.getUriForFile(context,context.packageName+".updates",file)
+                    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                }
+            } catch(e:Exception) { status=e.message ?: "No se pudo abrir instalador" }
+        }) { Text("Instalar actualización") }
+    }
+    if(busy) LinearProgressIndicator()
+    if(status.isNotBlank()) Text(status)
+}
