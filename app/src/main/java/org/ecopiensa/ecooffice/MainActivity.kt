@@ -176,7 +176,8 @@ private fun DocumentPreview(uri: Uri, name: String) {
                 Column(Modifier.width(viewportWidth * zoom).padding(12.dp)) {
                     when {
                         lower.endsWith(".docx") || mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> EcoWordReader(uri, zoom)
-                        lower.endsWith(".txt") || lower.endsWith(".csv") || lower.endsWith(".md") || mime == "text/plain" || mime == "text/csv" -> {
+                        lower.endsWith(".csv") || mime == "text/csv" -> EcoCsvReader(uri, zoom)
+                        lower.endsWith(".txt") || lower.endsWith(".md") || mime == "text/plain" -> {
                             var value by remember(uri) { mutableStateOf<String?>(null) }
                             var failure by remember(uri) { mutableStateOf<String?>(null) }
                             var truncated by remember(uri) { mutableStateOf(false) }
