@@ -89,7 +89,18 @@ class MainActivity : ComponentActivity() {
     MaterialTheme(colorScheme=darkColorScheme(primary=green,background=forest,surface=panel,onBackground=white,onSurface=white)) {
       var radial by remember { mutableStateOf(false) }
       var dialog by remember { mutableStateOf("") }
-      Column(Modifier.fillMaxSize().background(forest).systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
+      val pdfUri = chosen?.takeIf { displayName.endsWith(".pdf",true) || runCatching { contentResolver.getType(it) }.getOrNull()=="application/pdf" }
+      if(pdfUri != null) {
+        androidx.activity.compose.BackHandler { chosen=null; displayName="Ningún documento seleccionado" }
+        Column(Modifier.fillMaxSize().background(forest).systemBarsPadding()) {
+          Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick={chosen=null; displayName="Ningún documento seleccionado"}) { Icon(Icons.Default.ArrowBack,"Cerrar") }
+            Text(displayName,modifier=Modifier.weight(1f),maxLines=1)
+            IconButton(onClick={radial=true}) { Icon(Icons.Default.MoreVert,"Acciones") }
+          }
+          Box(Modifier.weight(1f).fillMaxWidth()) { key(pdfUri) { EcoPdfReader(pdfUri) } }
+        }
+      } else Column(Modifier.fillMaxSize().background(forest).systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
           Image(painterResource(R.drawable.foundation_logo),"Fundación Ecopiensa Evolution",modifier=Modifier.size(48.dp))
           Spacer(Modifier.width(12.dp))
