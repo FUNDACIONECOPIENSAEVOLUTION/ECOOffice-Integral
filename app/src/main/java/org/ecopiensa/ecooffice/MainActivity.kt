@@ -12,8 +12,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -25,14 +23,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
 import android.graphics.BitmapFactory
-import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.res.painterResource
 
 private val forest = Color(0xFF0C281F)
 private val green = Color(0xFF20D88A)
@@ -45,7 +40,7 @@ class MainActivity : ComponentActivity() {
  private val opener = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
    if (uri != null) {
       chosen = uri
-      contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
       displayName = queryName(uri)
    }
  }
@@ -141,7 +136,7 @@ class MainActivity : ComponentActivity() {
         ctx.contentResolver.openFileDescriptor(uri,"r")?.use { fd ->
           PdfRenderer(fd).use { renderer ->
             if(renderer.pageCount>0) renderer.openPage(0).use { p ->
-              android.graphics.Bitmap.createBitmap(p.width.coerceAtMost(1200),p.height.coerceAtMost(1600),android.graphics.Bitmap.Config.ARGB_8888).also { bmp ->
+              android.graphics.Bitmap.createBitmap(p.width,p.height,android.graphics.Bitmap.Config.ARGB_8888).also { bmp ->
                 p.render(bmp,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
               }
             } else null
