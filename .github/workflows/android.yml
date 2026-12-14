@@ -3,6 +3,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_signed:
+        description: "Publish tested APK after signing and distribution checks"
+        type: boolean
+        default: false
+      release_checks_confirmed:
+        description: "Physical tests, license/SBOM and distribution approval completed"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -53,3 +62,80 @@ jobs:
           name: ecooffice-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Build unsigned release APK
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_signed && inputs.release_checks_confirmed && github.ref == 'refs/heads/main' }}
+        run: /tmp/gradle-8.9/bin/gradle --no-daemon assembleRelease
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_signed && inputs.release_checks_confirmed && github.ref == 'refs/heads/main' }}
+        with:
+          name: ecooffice-unsigned-release
+          path: app/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_signed && inputs.release_checks_confirmed && github.ref == 'refs/heads/main' }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: ecooffice-signed-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecooffice-unsigned-release
+          path: unsigned
+      - name: Sign and verify against the installed certificate
+        env:
+          KEYSTORE_B64: ${{ secrets.ECOOFFICE_KEYSTORE_B64 }}
+          STORE_PASS: ${{ secrets.ECOOFFICE_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ECOOFFICE_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ECOOFFICE_KEY_ALIAS }}
+          EXPECTED_CERT: ${{ vars.ECOOFFICE_INSTALLED_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_B64:?Existing signing keystore is required}"
+          : "${STORE_PASS:?Missing store password}" "${KEY_PASS:?Missing key password}" "${KEY_ALIAS:?Missing key alias}" "${EXPECTED_CERT:?Installed certificate SHA-256 is required}"
+          expected="$(printf '%s' "$EXPECTED_CERT" | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          ks="$(mktemp)"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager --install "build-tools;35.0.0"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          shopt -s nullglob
+          apks=(unsigned/*-unsigned.apk)
+          [[ ${#apks[@]} -eq 1 ]]
+          mkdir -p dist
+          "$bt/zipalign" -P 16 -f 4 "${apks[0]}" "$RUNNER_TEMP/ecooffice-aligned.apk"
+          "$bt/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out dist/ECOOffice-Android.apk "$RUNNER_TEMP/ecooffice-aligned.apk"
+          report="$("$bt/apksigner" verify --verbose --print-certs dist/ECOOffice-Android.apk)"
+          actual="$(printf '%s\n' "$report" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr 'A-F' 'a-f')"
+          [[ "$actual" == "$expected" ]] || { echo "Signing certificate differs from the installed APK"; exit 1; }
+          [[ "$(printf '%s\n' "$report" | grep -c 'certificate SHA-256 digest:')" == 1 ]]
+          badging="$("$bt/aapt" dump badging dist/ECOOffice-Android.apk)"
+          code="$(printf '%s\n' "$badging" | sed -n "s/^package: name='org.ecopiensa.ecooffice' versionCode='\([0-9]*\)'.*/\1/p")"
+          [[ "$code" =~ ^[0-9]+$ ]]
+          echo "RELEASE_TAG=android-v$code" >> "$GITHUB_ENV"
+          (cd dist && sha256sum ECOOffice-Android.apk > SHA256SUMS.txt)
+      - name: Publish verified APK without replacing previous releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release already exists; increment versionCode instead of overwriting"; exit 1
+          fi
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if [[ "$latest" =~ ^android-v([0-9]+)$ ]]; then
+            [[ "${RELEASE_TAG#android-v}" -gt "${BASH_REMATCH[1]}" ]]
+          elif [[ -n "$latest" ]]; then
+            echo "Unexpected current release tag"; exit 1
+          fi
+          gh release create "$RELEASE_TAG" dist/ECOOffice-Android.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "ECOOffice Android $RELEASE_TAG" --notes "Verified signed APK; source commit $GITHUB_SHA. See repository documentation for limitations." --latest

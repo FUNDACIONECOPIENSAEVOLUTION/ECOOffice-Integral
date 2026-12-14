@@ -39,7 +39,7 @@ internal object EcoUpdate {
                 if(code in listOf(301,302,303,307,308)) {
                     next=URL(URL(next),c.getHeaderField("Location") ?: error("Redirección inválida")).toString()
                 } else {
-                    require(code==200) { "GitHub HTTP "+code }
+                    require(code==200) { if (code == 404 && next.endsWith("/releases/latest")) "Todavía no hay una actualización oficial publicada. Las compilaciones de prueba no aparecen aquí." else "GitHub HTTP "+code }
                     return c.inputStream.use(block)
                 }
             } finally { c.disconnect() }
