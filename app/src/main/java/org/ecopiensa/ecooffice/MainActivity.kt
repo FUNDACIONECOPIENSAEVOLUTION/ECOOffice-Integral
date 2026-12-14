@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
           Text("Mantén pulsado o toca dos veces un archivo para abrir el menú radial.",fontSize=13.sp,color=Color(0xFFB2D5C5))
         }
         if(chosen == null) {
+        EcoUpdatePanel()
         EcoConvertPanel()
         Text("Herramientas",fontWeight=FontWeight.SemiBold,fontSize=19.sp)
         listOf("Documentos Word / ODT","Hojas Excel / CSV","Presentaciones","PDF","Escáner y OCR").forEach { title ->
