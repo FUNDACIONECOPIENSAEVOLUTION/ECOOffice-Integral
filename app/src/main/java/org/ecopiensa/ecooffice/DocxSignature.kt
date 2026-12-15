@@ -17,7 +17,7 @@ internal object DocxSignature {
  private const val W="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
  private const val REL="http://schemas.openxmlformats.org/package/2006/relationships"
  private const val CT="http://schemas.openxmlformats.org/package/2006/content-types"
- fun write(input:InputStream,output:OutputStream,png:ByteArray,x:Float,y:Float,width:Float,aspect:Float,pageW:Int,pageH:Int,behind:Boolean=false){
+ fun write(input:InputStream,output:OutputStream,png:ByteArray,x:Float,y:Float,width:Float,aspect:Float,pageW:Int,pageH:Int,behind:Boolean=false,paragraphIndex:Int=0){
     require(png.size in 1..8_000_000)
     val b=placement(pageW,pageH,aspect,x,y,width)
     val parts=linkedMapOf<String,ByteArray>();var total=0L
@@ -33,8 +33,9 @@ internal object DocxSignature {
     fun save(path:String,d:Document){val o=ByteArrayOutputStream();TransformerFactory.newInstance().newTransformer().transform(DOMSource(d),StreamResult(o));parts[path]=o.toByteArray()}
     val document=xml("word/document.xml")
     val body=document.getElementsByTagNameNS(W,"body").item(0)?:error("DOCX sin cuerpo")
-    val paragraphs=body.childNodes
-    val first=(0 until paragraphs.length).map{paragraphs.item(it)}.firstOrNull{it.namespaceURI==W && it.localName=="p"}?:error("DOCX sin párrafo principal")
+    val paragraphs=(body as org.w3c.dom.Element).getElementsByTagNameNS(W,"p")
+    require(paragraphIndex in 0 until paragraphs.length){"Párrafo de anclaje inválido"}
+    val first=paragraphs.item(paragraphIndex)
     val relPath="word/_rels/document.xml.rels"
     val rel=parts[relPath]?.let{parse(it)}?:parse("""<Relationships xmlns="$REL"/>""".toByteArray())
     val id="rIdEco"+UUID.randomUUID().toString().replace("-","")

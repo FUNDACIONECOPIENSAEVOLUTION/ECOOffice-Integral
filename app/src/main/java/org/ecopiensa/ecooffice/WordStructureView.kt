@@ -17,18 +17,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Alignment
+import android.graphics.Bitmap
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@Composable internal fun WordStructureView(doc:WordStructure,zoom:Float,dark:Boolean){
+@Composable internal fun WordStructureView(doc:WordStructure,zoom:Float,dark:Boolean,signature:Bitmap?=null,signaturePage:Int=0,x:Float=.5f,y:Float=.75f,width:Float=.25f,selected:Boolean=false,onSelect:(Int)->Unit={},onMove:(Float,Float)->Unit={_,_->},onResize:(Float)->Unit={},behind:Boolean=false){
+    val pages=remember(doc){paginateWord(doc)}
+    Column(verticalArrangement=Arrangement.spacedBy(14.dp)){
+    for((pageIndex,page) in pages.withIndex()){
+    key(pageIndex){
     val fg=if(dark) Color(0xFFE8EAED) else Color.Black
     val bg=if(dark) Color(0xFF303134) else Color.White
     BoxWithConstraints(Modifier.fillMaxWidth().background(bg)){
         val w=maxWidth
         val h=w*(doc.height.toFloat()/doc.width)
+        if(signature!=null && signaturePage==pageIndex && behind && !selected) SignatureOverlay(signature,doc.width.toFloat()/doc.height,x,y,width,onMove,onResize,false){onSelect(pageIndex)}
         val factor=(w.value/(doc.width/20f)).coerceAtLeast(0.1f)
         Column(Modifier.fillMaxWidth().heightIn(min=h).padding(start=w*(doc.margins[0].toFloat()/doc.width).coerceAtMost(.35f),end=w*(doc.margins[2].toFloat()/doc.width).coerceAtMost(.35f),top=w*(doc.margins[1].toFloat()/doc.width).coerceAtMost(.35f),bottom=w*(doc.margins[3].toFloat()/doc.width).coerceAtMost(.35f))){
             @Composable fun paragraphs(items:List<WordParagraph>){
@@ -60,8 +68,13 @@ import kotlinx.coroutines.withContext
                 }
             }
             paragraphs(doc.header)
-            paragraphs(doc.body)
+            paragraphs(page.paragraphs)
             paragraphs(doc.footer)
+            Text("Página "+(pageIndex+1),color=fg,fontSize=(9f*factor).sp,modifier=Modifier.align(Alignment.CenterHorizontally))
         }
+        if(signature!=null && signaturePage==pageIndex && (!behind||selected)) SignatureOverlay(signature,doc.width.toFloat()/doc.height,x,y,width,onMove,onResize,selected){onSelect(pageIndex)}
+    }
+    }
+    }
     }
 }
