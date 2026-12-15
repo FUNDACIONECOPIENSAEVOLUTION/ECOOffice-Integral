@@ -10,6 +10,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URL
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.provider.MediaStore
+import android.os.Environment
+import android.app.DownloadManager
+import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import javax.net.ssl.HttpsURLConnection
 
 internal object EcoUpdate {
@@ -79,10 +88,64 @@ internal object EcoUpdate {
         val info=context.packageManager.getPackageInfo(context.packageName,0)
         return (info.versionName ?: "?")+" (V"+installedVersion(context)+")"
     }
-    fun openRelease(context:Context, release:Release) {
+    @Suppress("DEPRECATION")
+    suspend fun downloadVerified(context:Context,release:Release,onProgress:(Float)->Unit):Uri {
+        require(Build.VERSION.SDK_INT>=29) {"En Android 8 y 9 utiliza la descarga oficial del navegador."}
         require(release.versionCode>installedVersion(context)) {"Ya tienes esta versión o una superior"}
-        require(release.tag=="android-v"+release.versionCode)
-        context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+repo+"/releases/tag/"+release.tag)))
+        require(release.url=="https://github.com/"+repo+"/releases/download/"+release.tag+"/ECOOffice-Android.apk")
+        val job=coroutineContext
+        val temp=File.createTempFile("eco-update-", ".apk",context.cacheDir)
+        var published:Uri?=null
+        try {
+            val hash=MessageDigest.getInstance("SHA-256")
+            var total=0L
+            read(release.url){input->
+                temp.outputStream().use{out->
+                    val buffer=ByteArray(65536)
+                    while(true){
+                        job.ensureActive()
+                        val n=input.read(buffer);if(n<0)break
+                        total+=n;require(total<=250L*1024*1024){"APK demasiado grande"}
+                        hash.update(buffer,0,n);out.write(buffer,0,n)
+                        onProgress(-total.toFloat()/1048576f)
+                    }
+                }
+            }
+            require(hash.digest().joinToString(""){"%02x".format(it.toInt() and 255)}.equals(release.digest,true)){"SHA-256 incorrecto"}
+            val pm=context.packageManager
+            val flags=if(Build.VERSION.SDK_INT>=28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+            val current=pm.getPackageInfo(context.packageName,flags)
+            val candidate=pm.getPackageArchiveInfo(temp.absolutePath,flags)?:error("APK inválido")
+            require(candidate.packageName==context.packageName && candidate.longVersionCode==release.versionCode){"Paquete o versión incorrectos"}
+            val old=current.signingInfo?.apkContentsSigners
+            val fresh=candidate.signingInfo?.apkContentsSigners
+            require(!old.isNullOrEmpty()&&!fresh.isNullOrEmpty()&&old.toSet()==fresh.toSet()){"Firma distinta"}
+            job.ensureActive()
+            val resolver=context.contentResolver
+            val values=ContentValues().apply{
+                put(MediaStore.MediaColumns.DISPLAY_NAME,"ECOOffice-V"+release.versionCode+".apk")
+                put(MediaStore.MediaColumns.MIME_TYPE,"application/vnd.android.package-archive")
+                put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING,1)
+            }
+            val target=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)?:error("No se pudo guardar en Descargas")
+            published=target
+            (resolver.openOutputStream(target,"w")?:error("Destino inaccesible")).use{out->temp.inputStream().use{it.copyTo(out)}}
+            job.ensureActive()
+            check(resolver.update(target,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)==1)
+            published=null
+            return target
+        } finally {
+            temp.delete()
+            published?.let{runCatching{context.contentResolver.delete(it,null,null)}}
+        }
+    }
+    fun openDownloads(context:Context) {
+        context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+    }
+    fun directBrowser(context:Context,release:Release) {
+        require(release.versionCode>installedVersion(context))
+        context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(release.url)))
     }
     fun dismissed(context:Context, version:Long):Boolean =
         context.getSharedPreferences("eco_update_notices",Context.MODE_PRIVATE).getLong("seen",0L)>=version
@@ -92,57 +155,74 @@ internal object EcoUpdate {
     }
 }
 @Composable
+private fun UpdateDownload(release:EcoUpdate.Release,onDone:()->Unit={}){
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var busy by remember(release){mutableStateOf(false)}
+    var ready by remember(release){mutableStateOf(false)}
+    var status by remember(release){mutableStateOf("")}
+    Button(enabled=!busy,onClick={
+        if(ready){try{EcoUpdate.openDownloads(context)}catch(_:Exception){status="Abre Archivos > Descargas."}}
+        else if(Build.VERSION.SDK_INT<29){try{EcoUpdate.directBrowser(context,release);onDone()}catch(e:Exception){status=e.message.orEmpty()}}
+        else{
+            busy=true;status="Descargando…"
+            scope.launch{
+                try{
+                    withContext(Dispatchers.IO){
+                        EcoUpdate.downloadVerified(context,release){mb->status="Descargando: "+String.format(java.util.Locale.ROOT,"%.1f",-mb)+" MB"}
+                    }
+                    ready=true;status="APK verificado y guardado en Descargas. Ábrelo y confirma la actualización en Android."
+                    onDone()
+                }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(e:Exception){status=e.message?:"No se pudo descargar"}
+                finally{busy=false}
+            }
+        }
+    }){Text(if(ready)"Abrir Descargas" else "Actualizar ECOOffice")}
+    if(busy) LinearProgressIndicator()
+    if(status.isNotBlank()) Text(status)
+}
+@Composable
 internal fun EcoUpdatePanel() {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var release by remember { mutableStateOf<EcoUpdate.Release?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Consulta las versiones oficiales en GitHub.") }
+    var status by remember { mutableStateOf("Consulta las versiones oficiales.") }
     Text("ECOUpdate · Actualizaciones")
     Text("Versión instalada: "+EcoUpdate.installedLabel(context))
-    Text("ECOOffice no instala aplicaciones. El navegador y Android gestionan la descarga e instalación.")
     OutlinedButton(enabled=!busy,onClick={
-        busy=true; release=null
-        scope.launch {
-            try {
+        busy=true;release=null
+        scope.launch{
+            try{
                 val r=withContext(Dispatchers.IO){EcoUpdate.latest()}
                 if(r.versionCode>EcoUpdate.installedVersion(context)){release=r;status="Disponible: "+r.tag}
                 else status="Ya tienes la versión publicada o una superior."
-            } catch(e:kotlinx.coroutines.CancellationException){throw e}
-            catch(e:Exception){status="Consulta no disponible: "+(e.message ?: "Sin conexión")}
+            }catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:Exception){status="Consulta no disponible: "+(e.message?:"Sin conexión")}
             finally{busy=false}
         }
     }){Text("Buscar actualización")}
-    release?.let { r ->
-        Button(onClick={
-            try {EcoUpdate.openRelease(context,r)}
-            catch(e:Exception){status=e.message ?: "No se pudo abrir GitHub"}
-        }){Text("Abrir descarga oficial en GitHub")}
-        Text("Instala únicamente si Android acepta el APK. Si Play Protect lo rechaza, no continúes.")
-        Text("SHA-256: "+r.digest)
-    }
+    release?.let{UpdateDownload(it)}
     if(busy) LinearProgressIndicator()
     Text(status)
 }
 @Composable
-internal fun EcoUpdateOnOpen(document: Uri?) {
+internal fun EcoUpdateOnOpen(document:Uri?){
     val context=LocalContext.current
-    var candidate by remember { mutableStateOf<EcoUpdate.Release?>(null) }
-    LaunchedEffect(document) {
-        try {
+    var candidate by remember{mutableStateOf<EcoUpdate.Release?>(null)}
+    LaunchedEffect(document){
+        try{
             val r=withContext(Dispatchers.IO){EcoUpdate.latest()}
-            if(r.versionCode>EcoUpdate.installedVersion(context)&&!EcoUpdate.dismissed(context,r.versionCode)) candidate=r
-        } catch(e:kotlinx.coroutines.CancellationException){throw e}
-        catch(_:Exception){ /* Offline document access is unaffected. */ }
+            if(r.versionCode>EcoUpdate.installedVersion(context)&&!EcoUpdate.dismissed(context,r.versionCode))candidate=r
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){}
     }
-    candidate?.let { r ->
+    candidate?.let{r->
         AlertDialog(onDismissRequest={EcoUpdate.dismiss(context,r.versionCode);candidate=null},
             title={Text("Actualización ECOOffice "+r.tag)},
-            text={Text("Hay una versión de desarrollo disponible en GitHub. Puedes consultar la publicación o continuar trabajando. Android conserva sus controles de seguridad.")},
-            confirmButton={TextButton(onClick={
-                try {EcoUpdate.openRelease(context,r);EcoUpdate.dismiss(context,r.versionCode);candidate=null}
-                catch(_:Exception){candidate=null}
-            }){Text("Ver descarga oficial")}},
-            dismissButton={TextButton(onClick={EcoUpdate.dismiss(context,r.versionCode);candidate=null}){Text("Ahora no")}})
+            text={Text("Descarga directa desde GitHub. Android conserva la confirmación y los controles de instalación.")},
+            confirmButton={UpdateDownload(r){EcoUpdate.dismiss(context,r.versionCode)}},
+            dismissButton={TextButton(onClick={EcoUpdate.dismiss(context,r.versionCode);candidate=null}){Text("Cerrar")}})
     }
 }

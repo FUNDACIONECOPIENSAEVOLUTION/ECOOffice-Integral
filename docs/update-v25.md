@@ -1,0 +1,2 @@
+# V25 direct verified downloads
+On Android 10+ download into private temporary storage, verify digest, package, version and installed signing certificate before publishing a file to system Downloads. No self-install permission or installer intent. User opens the verified file in Downloads and confirms normal Android installation. On Android 8/9 direct asset URL in browser, not release page. Physical validation pending. No promise of silent installation or Play Protect acceptance.
