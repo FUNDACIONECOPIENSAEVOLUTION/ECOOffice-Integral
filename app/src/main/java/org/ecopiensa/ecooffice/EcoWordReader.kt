@@ -71,7 +71,8 @@ internal fun readDocxText(input: java.io.InputStream): String {
 
 @Composable
 internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,pageDark:Boolean=false) {
-    val resolver = LocalContext.current.contentResolver
+    val context=LocalContext.current
+    val resolver = context.contentResolver
     val scope=rememberCoroutineScope()
     var originalText by remember(uri){mutableStateOf<String?>(null)}
     var draft by remember(uri){mutableStateOf<String?>(null)}
@@ -99,6 +100,21 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
     var sy by remember(uri){mutableStateOf(.75f)}
     var sw by remember(uri){mutableStateOf(.25f)}
     var behind by remember(uri){mutableStateOf(false)}
+    fun removeSignature(){
+        signature=null;place=false
+        runCatching{WordSignatureDraft.clear(context,uri)}
+        status="Firma pendiente eliminada"
+    }
+    LaunchedEffect(uri){
+        try{
+            val restored=withContext(Dispatchers.IO){WordSignatureDraft.load(context,uri)}
+            if(restored!=null && signature==null){
+                signature=restored.bitmap;signaturePage=restored.page;sx=restored.x;sy=restored.y;sw=restored.width;behind=restored.behind;place=true
+                status="Borrador local de firma recuperado"
+            }
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:Exception){status="No se pudo recuperar borrador de firma"}
+    }
     val saveSignature=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")){target->
         val bitmap=signature;val doc=structure
         if(target!=null && bitmap!=null && doc!=null){
@@ -139,6 +155,7 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
     if(signDialog) EcoInkDialog(onInsert={signature=it;place=true},onClose={signDialog=false})
     if(signature!=null && structure!=null){
         val pages=remember(structure){paginateWord(structure!!)}
+        LaunchedEffect(pages.size){signaturePage=signaturePage.coerceIn(0,pages.lastIndex)}
         Text("Firma pendiente · Página "+(signaturePage+1)+" de "+pages.size)
         Row(verticalAlignment=Alignment.CenterVertically){
             TextButton(enabled=signaturePage>0,onClick={signaturePage--;place=true}){Text("Anterior")}
@@ -152,8 +169,18 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
             Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=behind,onCheckedChange={behind=it});Text("Detrás del texto")}
             TextButton(onClick={place=false}){Text("Aceptar posición")}
         }else Text("Toca dos veces la firma para volver a moverla.")
+        OutlinedButton(enabled=!saving,onClick={
+            val bitmap=signature?:return@OutlinedButton
+            val draft=WordSignatureDraft.Draft(bitmap,signaturePage,sx,sy,sw,behind)
+            scope.launch{
+                try{withContext(Dispatchers.IO){WordSignatureDraft.save(context,uri,draft)};status="Borrador privado guardado en este dispositivo"}
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(e:Exception){status=e.message?:"Error guardando borrador"}
+            }
+        }){Text("Conservar borrador de firma")}
         Row{
-            TextButton(enabled=!saving,onClick={signature=null;place=false}){Text("Quitar firma")}
+            TextButton(enabled=!saving,onClick={removeSignature()}){Text("Eliminar firma")}
+            TextButton(enabled=!saving,onClick={signDialog=true}){Text("Cambiar firma")}
             TextButton(enabled=!saving,onClick={saveSignature.launch("ECOOffice-firmado.docx")}){Text("Guardar copia")}
         }
     }
@@ -165,7 +192,7 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
         OutlinedTextField(value=draft.orEmpty(),onValueChange={draft=it.take(500000)},modifier=Modifier.fillMaxWidth().height(250.dp),enabled=!saving)
         if(saving) LinearProgressIndicator()
     }},confirmButton={TextButton(enabled=!saving,onClick={save.launch("ECOOffice-editado.docx")}){Text("Guardar DOCX")}},dismissButton={TextButton(enabled=!saving,onClick={editing=false}){Text("Volver")}})
-    if(!odt && structure!=null) WordStructureView(structure!!,zoom,pageDark,signature,signaturePage,sx,sy,sw,place,{place=true},{x,y->sx=x;sy=y},{sw=it},behind)
+    if(!odt && structure!=null) WordStructureView(structure!!,zoom,pageDark,signature,signaturePage,sx,sy,sw,place,{place=true},{x,y->sx=x;sy=y},{sw=it},behind,{removeSignature()},{signDialog=true},{signaturePage=it;place=true})
     else if (failure != null) Text("No se pudo abrir: " + failure)
     else if (value == null) CircularProgressIndicator()
     else Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
