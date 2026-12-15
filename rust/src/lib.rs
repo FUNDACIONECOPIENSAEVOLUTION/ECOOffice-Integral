@@ -72,3 +72,39 @@ mod ink_tests {
         assert!(b[0]==0.0 && b[3]>0.0 && b[1]+b[3]<=1.00001);
     }
 }
+
+pub fn preview_pages(text: &str) -> Vec<String> {
+    let mut pages=Vec::new(); let mut page=String::new(); let mut lines=0;
+    for line in text.split('\n') {
+        let chars: Vec<char> = line.chars().collect();
+        for chunk in chars.chunks(64).chain(if chars.is_empty() { Some(&[][..]) } else { None }) {
+            if lines==38 { pages.push(std::mem::take(&mut page)); lines=0; }
+            if lines>0 { page.push('\n'); }
+            page.extend(chunk.iter().copied()); lines+=1;
+        }
+    }
+    if lines>0 { pages.push(page); }
+    pages
+}
+#[no_mangle]
+pub extern "system" fn Java_org_ecopiensa_ecooffice_NativeCore_paginateText<'local>(
+    mut env: JNIEnv<'local>, _this: jni::objects::JObject<'local>, text: JString<'local>
+) -> jni::sys::jobjectArray {
+    let text: String=match env.get_string(&text) { Ok(s)=>s.into(),Err(_)=>return std::ptr::null_mut() };
+    if text.len()>2_000_000 { return std::ptr::null_mut(); }
+    let pages=preview_pages(&text);
+    let array=match env.new_object_array(pages.len() as i32,"java/lang/String",jni::objects::JObject::null()) { Ok(a)=>a,Err(_)=>return std::ptr::null_mut() };
+    for (i,p) in pages.iter().enumerate() {
+        let s=match env.new_string(p) { Ok(s)=>s,Err(_)=>return std::ptr::null_mut() };
+        if env.set_object_array_element(&array,i as i32,&s).is_err() { return std::ptr::null_mut(); }
+        let _=env.delete_local_ref(s);
+    }
+    array.into_raw()
+}
+#[cfg(test)]
+mod pagination_tests {
+    use super::*;
+    #[test] fn page_breaks() { assert_eq!(preview_pages(&"a\n".repeat(38)).len(),2); }
+    #[test] fn unicode_preserved() { let s="á漢😀".repeat(30); assert_eq!(preview_pages(&s).join("").replace('\n',""),s); }
+    #[test] fn blank() { assert_eq!(preview_pages(""),vec![String::new()]); }
+}

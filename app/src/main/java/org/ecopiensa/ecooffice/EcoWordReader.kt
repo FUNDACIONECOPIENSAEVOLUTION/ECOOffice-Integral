@@ -1,6 +1,12 @@
 package org.ecopiensa.ecooffice
 
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
 import android.util.Xml
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -61,20 +67,31 @@ internal fun readDocxText(input: java.io.InputStream): String {
 @Composable
 internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false) {
     val resolver = LocalContext.current.contentResolver
-    var value by remember(uri) { mutableStateOf<String?>(null) }
+    var value by remember(uri) { mutableStateOf<List<String>?>(null) }
     var failure by remember(uri) { mutableStateOf<String?>(null) }
     LaunchedEffect(uri) {
         try {
             value = withContext(Dispatchers.IO) {
                 val input = resolver.openInputStream(uri) ?: throw IllegalStateException("Sin acceso al documento")
-                input.use { if (odt) readOdtText(it) else readDocxText(it) }
+                NativeCore.paginateSafe(input.use { if (odt) readOdtText(it) else readDocxText(it) })
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { failure = e.message ?: "Error de lectura" }
     }
     Text(if (odt) "EcoWord · Vista de texto ODT" else "EcoWord · Vista de texto DOCX")
-    Text("Solo lectura. No reproduce el diseño, imágenes ni formato original.")
+    Text("Vista paginada aproximada A4 · solo texto. No reproduce el formato original.")
     if (failure != null) Text("No se pudo abrir: " + failure)
     else if (value == null) CircularProgressIndicator()
-    else SelectionContainer { Text(value!!.ifBlank { "Documento sin texto" }, fontSize = (16f * zoom).sp, lineHeight = (23f * zoom).sp) }
+    else Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        value!!.forEachIndexed { index, page ->
+            BoxWithConstraints(Modifier.fillMaxWidth().background(Color.White)) {
+                val pageWidth=maxWidth
+                Column(Modifier.fillMaxWidth().heightIn(min=pageWidth*1.414f).padding(horizontal=pageWidth*0.09f,vertical=pageWidth*0.08f)) {
+                    SelectionContainer { Text(page.ifBlank { " " },color=Color.Black,fontSize=(12f*zoom).sp,lineHeight=(17f*zoom).sp) }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Página ${index+1}",color=Color.DarkGray,fontSize=(10f*zoom).sp,modifier=Modifier.align(Alignment.CenterHorizontally))
+                }
+            }
+        }
+    }
 }

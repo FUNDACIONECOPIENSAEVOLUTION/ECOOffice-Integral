@@ -29,6 +29,7 @@ internal fun EcoPdfReader(uri: Uri) {
     val context = LocalContext.current
     val resolver = context.contentResolver
     val scope = rememberCoroutineScope()
+    var selectable by remember(uri) { mutableStateOf<String?>(null) }
     var note by remember(uri) { mutableStateOf("") }
     var edit by remember(uri) { mutableStateOf(false) }
     var status by remember(uri) { mutableStateOf("") }
@@ -77,11 +78,28 @@ internal fun EcoPdfReader(uri: Uri) {
     Column(Modifier.fillMaxSize().background(Color(0xFF343434))) {
         DocumentZoomBar(zoom, { zoom = it }, if(count>0) "${list.firstVisibleItemIndex+1} / $count" else "PDF")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            TextButton(enabled=!busy && count>0,onClick={
+                val page=list.firstVisibleItemIndex
+                busy=true
+                scope.launch {
+                    try { selectable=withContext(Dispatchers.IO){EcoPdfTools.pageText(context,uri,page)} }
+                    catch(e:kotlinx.coroutines.CancellationException){throw e}
+                    catch(e:Exception){status=e.message ?: "Error de lectura"}
+                    finally {busy=false}
+                }
+            }) { Text("Seleccionar texto") }
             TextButton(enabled=!busy && count>0,onClick={exportText.launch("ECOOffice-texto.txt")}) { Text("Extraer texto") }
             TextButton(enabled=!busy && count>0,onClick={targetPage=list.firstVisibleItemIndex; note=""; edit=true}) { Text("Agregar texto") }
         }
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if(status.isNotBlank()) Text(status)
+        selectable?.let { text ->
+            AlertDialog(onDismissRequest={selectable=null},title={Text("Texto de la página")},text={
+                Box(Modifier.heightIn(max=340.dp).verticalScroll(rememberScrollState())) {
+                    androidx.compose.foundation.text.selection.SelectionContainer { Text(text.ifBlank{"Sin capa de texto. Requiere OCR."}) }
+                }
+            },confirmButton={TextButton(onClick={selectable=null}){Text("Cerrar")}})
+        }
         if(edit) AlertDialog(onDismissRequest={edit=false},title={Text("Texto en página ${targetPage+1}")},text={
             Column { Text("Se añade al margen inferior de una copia PDF."); OutlinedTextField(value=note,onValueChange={note=it.take(120)},singleLine=true) }
         },confirmButton={TextButton(enabled=note.isNotBlank(),onClick={edit=false; saveNote.launch("ECOOffice-editado.pdf")}) { Text("Guardar copia") }},dismissButton={TextButton(onClick={edit=false}) { Text("Cancelar") }})

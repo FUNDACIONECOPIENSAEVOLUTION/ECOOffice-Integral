@@ -14,6 +14,11 @@ internal object EcoPdfTools {
         val input = context.contentResolver.openInputStream(source) ?: error("PDF inaccesible")
         return input.use { stream -> PDDocument.load(stream).use(block) }
     }
+    fun pageText(context: Context, source: Uri, pageIndex: Int): String =
+        read(context,source) { doc ->
+            require(pageIndex in 0 until doc.numberOfPages)
+            PDFTextStripper().apply { startPage=pageIndex+1; endPage=pageIndex+1 }.getText(doc).take(100000)
+        }
     fun extractText(context: Context, source: Uri, target: Uri) {
         require(source != target)
         read(context, source) { doc ->
