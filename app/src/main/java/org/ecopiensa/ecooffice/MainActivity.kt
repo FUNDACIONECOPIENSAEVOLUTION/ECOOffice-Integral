@@ -37,7 +37,7 @@ import androidx.compose.foundation.Image
 import android.graphics.BitmapFactory
 
 private val forest = Color(0xFF0C281F)
-private val green = Color(0xFF20D88A)
+private val green = Color(0xFFB5F58A)
 private val panel = Color(0xFF153B2E)
 private val white = Color(0xFFF3FFF8)
 
@@ -89,7 +89,8 @@ class MainActivity : ComponentActivity() {
    super.onCreate(savedInstanceState)
    receiveExternalDocument(intent)
    setContent {
-    MaterialTheme(colorScheme=darkColorScheme(primary=green,background=forest,surface=panel,onBackground=white,onSurface=white)) {
+    MaterialTheme(colorScheme=darkColorScheme(primary=green,onPrimary=forest,primaryContainer=Color(0xFF245B40),onPrimaryContainer=white,secondary=Color(0xFFFFDC80),onSecondary=forest,secondaryContainer=Color(0xFF285342),onSecondaryContainer=white,tertiary=Color(0xFFFFDC80),onTertiary=forest,background=forest,surface=panel,onBackground=white,onSurface=white,surfaceVariant=Color(0xFF25473A),onSurfaceVariant=Color(0xFFE4F4EA),outline=Color(0xFFABC7B7))) {
+      androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides white) {
       var radial by remember { mutableStateOf(false) }
       var dialog by remember { mutableStateOf("") }
       var ink by remember { mutableStateOf(false) }
@@ -146,17 +147,18 @@ class MainActivity : ComponentActivity() {
       }
       if(radial) AlertDialog(onDismissRequest={radial=false},title={Text("Acciones rápidas")},text={
         BoxWithConstraints(Modifier.fillMaxWidth().height(270.dp)) { val radius = (maxWidth / 2 - 42.dp).coerceAtMost(92.dp); val actions = listOf("Vista previa","Compartir","Información"); actions.forEachIndexed { index, op -> val angle = (index * 120 - 90) * Math.PI / 180;
-          FilledTonalButton(modifier=Modifier.align(Alignment.Center).offset(x=radius*cos(angle).toFloat(),y=radius*sin(angle).toFloat()),onClick={
+          FilledTonalButton(colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFF285342),contentColor=Color(0xFFFFDC80)),modifier=Modifier.align(Alignment.Center).offset(x=radius*cos(angle).toFloat(),y=radius*sin(angle).toFloat()),onClick={
             radial=false
             if(op=="Compartir" && chosen!=null) {
               val share=Intent(Intent.ACTION_SEND).apply { type=contentResolver.getType(chosen!!) ?: "*/*"; putExtra(Intent.EXTRA_STREAM,chosen); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
               startActivity(Intent.createChooser(share,"Compartir"))
             } else if(op.contains("próximamente")) dialog="Función planificada; todavía no está disponible."
             else if(op=="Información") dialog=displayName+" · "+NativeCore.classifySafe(displayName)
-          }) { Text(op) }
+          }) { Text(op,color=Color(0xFFFFDC80)) }
         } }
       },confirmButton={TextButton(onClick={radial=false}) { Text("Cerrar") }})
       if(dialog.isNotBlank()) AlertDialog(onDismissRequest={dialog=""},title={Text("ECOOffice")},text={Text(dialog)},confirmButton={TextButton(onClick={dialog=""}){Text("Entendido")}})
+      }
     }
    }
  }

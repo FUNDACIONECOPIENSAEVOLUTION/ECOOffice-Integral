@@ -125,6 +125,9 @@ jobs:
           if [[ "$EVENT_NAME" == push ]]; then
             [[ "$badging" =~ versionName=\'[^\']*-alpha\' ]] || { echo "Automatic publication is limited to alpha builds"; exit 1; }
           fi
+          "$bt/aapt" dump permissions dist/ECOOffice-Android.apk > dist/APK-PERMISSIONS.txt
+          printf '%s\n' "$report" > dist/APK-SIGNATURE.txt
+          cat dist/APK-PERMISSIONS.txt
           echo "RELEASE_TAG=android-v$code" >> "$GITHUB_ENV"
           (cd dist && sha256sum ECOOffice-Android.apk > SHA256SUMS.txt)
       - name: Publish verified APK without replacing previous releases
@@ -145,7 +148,7 @@ jobs:
             fi
           done <<< "$tags"
           if [[ "$EVENT_NAME" == push ]]; then
-            gh release create "$RELEASE_TAG" dist/ECOOffice-Android.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "ECOOffice Android $RELEASE_TAG (alpha)" --notes "Development preview; automated checks passed, physical acceptance pending. Source $GITHUB_SHA." --prerelease
+            gh release create "$RELEASE_TAG" dist/ECOOffice-Android.apk dist/SHA256SUMS.txt dist/APK-PERMISSIONS.txt dist/APK-SIGNATURE.txt --target "$GITHUB_SHA" --title "ECOOffice Android $RELEASE_TAG (alpha)" --notes "Development preview; automated checks passed, physical acceptance pending. Source $GITHUB_SHA." --prerelease
           else
-            gh release create "$RELEASE_TAG" dist/ECOOffice-Android.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "ECOOffice Android $RELEASE_TAG" --notes "Verified signed APK; source commit $GITHUB_SHA. See repository documentation for limitations." --latest
+            gh release create "$RELEASE_TAG" dist/ECOOffice-Android.apk dist/SHA256SUMS.txt dist/APK-PERMISSIONS.txt dist/APK-SIGNATURE.txt --target "$GITHUB_SHA" --title "ECOOffice Android $RELEASE_TAG" --notes "Verified signed APK; source commit $GITHUB_SHA. See repository documentation for limitations." --latest
           fi

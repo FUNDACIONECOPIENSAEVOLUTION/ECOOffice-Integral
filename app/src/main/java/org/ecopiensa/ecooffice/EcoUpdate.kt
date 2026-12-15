@@ -1,6 +1,9 @@
 package org.ecopiensa.ecooffice
 
 import android.content.Context
+import android.content.ClipData
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -99,6 +102,17 @@ internal object EcoUpdate {
         val fresh=if(Build.VERSION.SDK_INT>=28) candidate.signingInfo?.apkContentsSigners else candidate.signatures
         require(!old.isNullOrEmpty() && !fresh.isNullOrEmpty() && old.toSet()==fresh.toSet()) { "Firma distinta: instalación bloqueada" }
     }
+    fun installerIntent(context:Context,file:File):Intent {
+        verify(context,file)
+        require(context.packageManager.canRequestPackageInstalls()) {"Android requiere permiso de instalación para ECOOffice"}
+        val uri=FileProvider.getUriForFile(context,context.packageName+".updates",file)
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri,"application/vnd.android.package-archive")
+            clipData=ClipData.newRawUri("ECOOffice APK",uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(Intent.EXTRA_RETURN_RESULT,true)
+        }
+    }
     fun download(context:Context,release:Release):File {
         require(release.versionCode>installedVersion(context)) { "Ya tienes esta versión o una superior" }
         val dir=File(context.cacheDir,"updates").apply { mkdirs() }
@@ -125,6 +139,9 @@ internal fun EcoUpdatePanel() {
     var apk by remember { mutableStateOf<File?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Buscando actualizaciones…") }
+    val installer=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){ result ->
+        status=if(result.resultCode==android.app.Activity.RESULT_OK) "Android aceptó la instalación. Comprueba la versión al abrir ECOOffice." else "Android no confirmó la instalación. Revisa si fue cancelada o bloqueada por Play Protect. No desactives la protección."
+    }
     val installed=remember { EcoUpdate.installedVersion(context) }
     Text("ECOUpdate · Actualizaciones")
     Text("Versión instalada: "+EcoUpdate.installedLabel(context))
@@ -165,10 +182,8 @@ internal fun EcoUpdatePanel() {
                     context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+context.packageName)))
                     status="Autoriza esta fuente y vuelve a pulsar Instalar"
                 } else {
-                    EcoUpdate.verify(context,file)
-                    val uri=FileProvider.getUriForFile(context,context.packageName+".updates",file)
                     status="Instalación pendiente de confirmación de Android"
-                    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    installer.launch(EcoUpdate.installerIntent(context,file))
                 }
             } catch(e:Exception) { status=e.message ?: "No se pudo abrir instalador" }
         }) { Text("Instalar actualización") }
@@ -186,6 +201,10 @@ internal fun EcoUpdateOnOpen(document: Uri?) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var ready by remember { mutableStateOf<File?>(null) }
+    val installer=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){ result ->
+        status=if(result.resultCode==android.app.Activity.RESULT_OK) "Android aceptó la instalación. Comprueba la versión al abrir ECOOffice." else "Android no confirmó la instalación. Revisa si fue cancelada o bloqueada por Play Protect. No desactives la protección."
+    }
+
     LaunchedEffect(document) {
         if(!busy && candidate==null) {
             try {
@@ -206,9 +225,8 @@ internal fun EcoUpdateOnOpen(document: Uri?) {
                             context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+context.packageName)))
                             status="Autoriza la instalación y pulsa Instalar nuevamente."
                         } else {
-                            EcoUpdate.verify(context,file)
-                            val uri=FileProvider.getUriForFile(context,context.packageName+".updates",file)
-                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                            status="Instalación pendiente de confirmación de Android"
+                    installer.launch(EcoUpdate.installerIntent(context,file))
                         }
                     } catch(e:Exception){status=e.message ?: "Error de instalación"}
                 }

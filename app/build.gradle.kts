@@ -10,8 +10,8 @@ android {
     applicationId = "org.ecopiensa.ecooffice"
     minSdk = 26
     targetSdk = 35
-    versionCode = 20
-    versionName = "0.20.0-alpha"
+    versionCode = 21
+    versionName = "0.21.0-alpha"
     ndk { abiFilters += listOf("arm64-v8a","armeabi-v7a","x86_64") }
   }
   buildTypes { release { isMinifyEnabled = false } }
