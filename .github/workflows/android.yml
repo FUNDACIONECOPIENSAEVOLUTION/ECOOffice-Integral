@@ -144,6 +144,9 @@ jobs:
           fi
           "$bt/aapt" dump permissions dist/ECOOffice-Android.apk > dist/APK-PERMISSIONS.txt
           printf '%s\n' "$report" > dist/APK-SIGNATURE.txt
+          if grep -Eq "REQUEST_INSTALL_PACKAGES|INSTALL_PACKAGES" dist/APK-PERMISSIONS.txt; then echo "Unexpected installation permission"; exit 1; fi
+          "$bt/aapt" dump xmltree dist/ECOOffice-Android.apk AndroidManifest.xml > "$RUNNER_TEMP/ecooffice-manifest.txt"
+          if grep -Fq ".updates" "$RUNNER_TEMP/ecooffice-manifest.txt"; then echo "Unexpected update provider"; exit 1; fi
           cat dist/APK-PERMISSIONS.txt
           echo "RELEASE_TAG=android-v$code" >> "$GITHUB_ENV"
           (cd dist && sha256sum ECOOffice-Android.apk > SHA256SUMS.txt)
