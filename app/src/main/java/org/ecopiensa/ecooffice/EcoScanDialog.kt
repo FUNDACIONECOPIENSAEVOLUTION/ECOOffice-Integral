@@ -20,13 +20,39 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable internal fun EcoScanDialog(onClose:()->Unit){
-    val resolver=LocalContext.current.contentResolver
+    val context=LocalContext.current
+    val resolver=context.contentResolver
     val scope=rememberCoroutineScope()
     var source by remember {mutableStateOf<Uri?>(null)}
     var original by remember {mutableStateOf<Bitmap?>(null)}
     var preview by remember {mutableStateOf<Bitmap?>(null)}
     var busy by remember {mutableStateOf(false)}
     var status by remember {mutableStateOf("")}
+    var language by remember{mutableStateOf("spa+eng")}
+    var recognized by remember{mutableStateOf<String?>(null)}
+    val camera=rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()){bitmap->
+        if(bitmap!=null){source=null;original=bitmap;preview=bitmap;recognized=null;status="Fotografía de cámara (resolución de vista previa)"}
+    }
+    val textSave=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){target->
+        if(target!=null && recognized!=null){
+            val text=recognized.orEmpty()
+            scope.launch{
+                try{withContext(Dispatchers.IO){(resolver.openOutputStream(target,"wt")?:error("Destino inaccesible")).use{it.write(text.toByteArray(Charsets.UTF_8))}};status="Texto OCR guardado"}
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(e:Exception){status=e.message?:"Error guardando texto"}
+            }
+        }
+    }
+    val wordSave=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")){target->
+        if(target!=null && recognized!=null){
+            val text=recognized.orEmpty()
+            scope.launch{
+                try{withContext(Dispatchers.IO){(resolver.openOutputStream(target,"wt")?:error("Destino inaccesible")).use{EcoDocxWriter.write(text,it)}};status="Texto OCR exportado a DOCX"}
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(e:Exception){status=e.message?:"Error exportando Word"}
+            }
+        }
+    }
     val pick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null){
             busy=true;status=""
@@ -42,7 +68,7 @@ import kotlinx.coroutines.withContext
                             BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})
                         }?:error("Imagen inválida")
                     }
-                    source=uri;original=decoded;preview=decoded
+                    source=uri;original=decoded;preview=decoded;recognized=null
                 }catch(e:kotlinx.coroutines.CancellationException){throw e}
                 catch(e:Exception){status=e.message?:"Error de lectura"}
                 finally{busy=false}
@@ -78,15 +104,42 @@ import kotlinx.coroutines.withContext
             finally{busy=false}
         }
     }
-    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("EcoScanner · Preparar imagen")},text={
+    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("EcoScanner · OCR local")},text={
         Column(Modifier.heightIn(max=460.dp).verticalScroll(rememberScrollState())){
-            Text("Importa una fotografía y mejora el contraste localmente con Rust. OCR y captura directa aún pendientes.")
+            Text("Procesamiento Rust y OCR Tesseract sin enviar documentos a Internet.")
+            OutlinedButton(enabled=!busy,onClick={try{camera.launch(null)}catch(e:Exception){status=e.message?:"Cámara no disponible"}}){Text("Tomar fotografía")}
             OutlinedButton(enabled=!busy,onClick={pick.launch(arrayOf("image/*"))}){Text("Importar fotografía")}
             preview?.let{Image(it.asImageBitmap(),"Vista previa del documento",Modifier.fillMaxWidth().heightIn(max=240.dp))}
             if(original!=null){
                 OutlinedButton(enabled=!busy,onClick={process(false)}){Text("Grises y contraste")}
                 OutlinedButton(enabled=!busy,onClick={process(true)}){Text("Blanco y negro")}
                 TextButton(enabled=!busy,onClick={preview=original}){Text("Restaurar original")}
+            }
+            preview?.let{bitmap->
+                OutlinedButton(enabled=!busy,onClick={
+                    val matrix=android.graphics.Matrix().apply{postRotate(90f)}
+                    val rotated=Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,matrix,true)
+                    original=rotated;preview=rotated;recognized=null
+                }){Text("Girar 90°")}
+                Row{
+                    for((label,code) in listOf("ES" to "spa","EN" to "eng","ES+EN" to "spa+eng")){
+                        FilterChip(selected=language==code,onClick={language=code},label={Text(label)},enabled=!busy)
+                    }
+                }
+                Button(enabled=!busy,onClick={
+                    busy=true;status="Reconociendo texto…"
+                    scope.launch{
+                        try{recognized=withContext(Dispatchers.IO){EcoOcr.recognize(context,bitmap,language)};status="OCR terminado. Revisa el texto antes de guardar."}
+                        catch(e:kotlinx.coroutines.CancellationException){throw e}
+                        catch(e:Exception){status=e.message?:"Error OCR"}
+                        finally{busy=false}
+                    }
+                }){Text("Reconocer texto")}
+            }
+            if(recognized!=null){
+                OutlinedTextField(value=recognized.orEmpty(),onValueChange={recognized=it.take(500000)},modifier=Modifier.fillMaxWidth().height(160.dp),label={Text("Texto reconocido editable")})
+                OutlinedButton(enabled=!busy,onClick={textSave.launch("ECOOffice-OCR.txt")}){Text("Guardar texto")}
+                OutlinedButton(enabled=!busy,onClick={wordSave.launch("ECOOffice-OCR.docx")}){Text("Exportar a Word")}
             }
             if(busy)LinearProgressIndicator()
             if(status.isNotBlank())Text(status)

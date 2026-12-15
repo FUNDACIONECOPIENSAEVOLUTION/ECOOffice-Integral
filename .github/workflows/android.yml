@@ -55,6 +55,16 @@ jobs:
           mkdir -p app/src/main/res/drawable-nodpi
           cp 'logo ecopiensa  traspaewncia.png' app/src/main/res/drawable-nodpi/foundation_logo.png
           cp 'Ícono ECOOffice Integral con herramientas digitales.png' app/src/main/res/drawable-nodpi/ecooffice_icon.png
+      - name: Bundle offline OCR language models
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/tessdata
+          for lang in spa eng; do
+            curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$lang.traineddata" -o "app/src/main/assets/tessdata/$lang.traineddata"
+            test "$(wc -c < "app/src/main/assets/tessdata/$lang.traineddata")" -gt 100000
+          done
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/LICENSE -o app/src/main/assets/tessdata/LICENSE
+          sha256sum app/src/main/assets/tessdata/*.traineddata
       - name: Build debug APK
         run: /tmp/gradle-8.9/bin/gradle --no-daemon testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4

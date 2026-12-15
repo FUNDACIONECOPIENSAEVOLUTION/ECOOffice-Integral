@@ -10,8 +10,8 @@ android {
     applicationId = "org.ecopiensa.ecooffice"
     minSdk = 26
     targetSdk = 35
-    versionCode = 26
-    versionName = "0.26.0-alpha"
+    versionCode = 27
+    versionName = "0.27.0-alpha"
     ndk { abiFilters += listOf("arm64-v8a","armeabi-v7a","x86_64") }
   }
   buildTypes {
@@ -27,6 +27,7 @@ android {
   buildFeatures { compose = true }
 }
 dependencies {
+ implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
  testImplementation("junit:junit:4.13.2")
  implementation("com.tom-roush:pdfbox-android:2.0.27.0")
  implementation(platform("androidx.compose:compose-bom:2024.12.01"))
