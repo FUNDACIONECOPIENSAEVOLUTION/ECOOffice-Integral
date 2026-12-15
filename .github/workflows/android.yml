@@ -137,12 +137,13 @@ jobs:
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "Release already exists; increment versionCode instead of overwriting"; exit 1
           fi
-          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
-          if [[ "$latest" =~ ^android-v([0-9]+)$ ]]; then
-            [[ "${RELEASE_TAG#android-v}" -gt "${BASH_REMATCH[1]}" ]]
-          elif [[ -n "$latest" ]]; then
-            echo "Unexpected current release tag"; exit 1
-          fi
+          # List Android releases only, including alpha previews. Fail on API errors.
+          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false) | .tag_name')"
+          while IFS= read -r tag; do
+            if [[ "$tag" =~ ^android-v([0-9]+)$ ]]; then
+              [[ "${RELEASE_TAG#android-v}" -gt "${BASH_REMATCH[1]}" ]] || { echo "Android version must increase"; exit 1; }
+            fi
+          done <<< "$tags"
           if [[ "$EVENT_NAME" == push ]]; then
             gh release create "$RELEASE_TAG" dist/ECOOffice-Android.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "ECOOffice Android $RELEASE_TAG (alpha)" --notes "Development preview; automated checks passed, physical acceptance pending. Source $GITHUB_SHA." --prerelease
           else
