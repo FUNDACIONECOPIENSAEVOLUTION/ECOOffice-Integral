@@ -1,0 +1,2 @@
+# V35 inline DOCX fallback editing
+Adds editable uniform-style simple body paragraphs directly on the rendered page. Saves a new DOCX by updating only word/document.xml, retaining all other package parts. Complex XML (fields, drawings, mixed run properties) is rejected at save instead of flattening. No full reflow, mixed-style editing, combined signature edits or LibreOfficeKit integration yet. Original remains unchanged when saving a copy. Physical tests and compilation pending.

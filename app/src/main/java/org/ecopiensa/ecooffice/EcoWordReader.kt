@@ -92,6 +92,24 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
         }
     }
     var structure by remember(uri){mutableStateOf<WordStructure?>(null)}
+    var inlineEdit by remember(uri){mutableStateOf(false)}
+    val changes=remember(uri){mutableStateMapOf<Int,String>()}
+    val saveInline=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")){target->
+        if(target!=null&&changes.isNotEmpty()){
+            val snapshot=changes.toMap();saving=true
+            scope.launch{
+                try{withContext(Dispatchers.IO){
+                    require(target!=uri)
+                    val bytes=ByteArrayOutputStream()
+                    (resolver.openInputStream(uri)?:error("Sin acceso")).use{DocxInlineEdit.write(it,bytes,snapshot)}
+                    (resolver.openOutputStream(target,"wt")?:error("Destino inaccesible")).use{bytes.writeTo(it)}
+                };status="Copia editada con formato original guardada";inlineEdit=false}
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(e:Exception){status=e.message?:"Error de edición"}
+                finally{saving=false}
+            }
+        }
+    }
     var signature by remember(uri){mutableStateOf<android.graphics.Bitmap?>(null)}
     var signDialog by remember(uri){mutableStateOf(false)}
     var place by remember(uri){mutableStateOf(false)}
@@ -151,7 +169,7 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
     LaunchedEffect(uri,odt) { if(!odt) try { structure=withContext(Dispatchers.IO){(resolver.openInputStream(uri) ?: error("Sin acceso")).use{readWordStructure(it)}} } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){layoutError=e.message ?: "Formato no disponible"} }
     Text(if (odt) "EcoWord · Vista de texto ODT" else "EcoWord · Vista estructurada DOCX")
     Text(if(!odt && structure!=null) "Vista estructurada preliminar: imágenes y estilos básicos. No equivale a impresión fiel." else "Vista de texto de respaldo, paginación aproximada.")
-    if(!odt && structure!=null) OutlinedButton(enabled=!saving,onClick={signDialog=true}){Text("Firmar documento Word")}
+    if(!odt && structure!=null) OutlinedButton(enabled=!saving&&!inlineEdit&&changes.isEmpty(),onClick={signDialog=true}){Text("Firmar documento Word")}
     if(signDialog) EcoInkDialog(onInsert={signature=it;place=true},onClose={signDialog=false})
     if(signature!=null && structure!=null){
         val pages=remember(structure){paginateWord(structure!!)}
@@ -185,14 +203,22 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
         }
     }
     if(layoutError!=null) Text("Vista estructurada no disponible: "+layoutError)
-    if(originalText!=null) OutlinedButton(onClick={if(draft==null)draft=originalText;editing=true}) {Text("Editar texto y guardar copia DOCX")}
+    if(!odt&&structure!=null){
+        OutlinedButton(enabled=!saving&&signature==null,onClick={inlineEdit=!inlineEdit}){Text(if(inlineEdit)"Terminar edición sobre hoja" else "Editar sobre la hoja (básico)")}
+        if(inlineEdit)Text("Toca un párrafo de estilo uniforme. Campos, tablas complejas y estilos mixtos están protegidos.")
+        if(changes.isNotEmpty()){
+            TextButton(enabled=!saving,onClick={saveInline.launch("ECOOffice-editado.docx")}){Text("Guardar copia conservando formato")}
+            TextButton(enabled=!saving,onClick={changes.clear();inlineEdit=false}){Text("Descartar cambios")}
+        }
+    }
+    if(originalText!=null&&(odt||structure==null)) OutlinedButton(onClick={if(draft==null)draft=originalText;editing=true}) {Text("Editar texto y guardar copia DOCX")}
     if(status.isNotBlank()) Text(status)
     if(editing) AlertDialog(onDismissRequest={if(!saving) editing=false},title={Text("Editar copia de texto")},text={Column {
         Text("La copia no conserva estilos, imágenes ni tablas del original.")
         OutlinedTextField(value=draft.orEmpty(),onValueChange={draft=it.take(500000)},modifier=Modifier.fillMaxWidth().height(250.dp),enabled=!saving)
         if(saving) LinearProgressIndicator()
     }},confirmButton={TextButton(enabled=!saving,onClick={save.launch("ECOOffice-editado.docx")}){Text("Guardar DOCX")}},dismissButton={TextButton(enabled=!saving,onClick={editing=false}){Text("Volver")}})
-    if(!odt && structure!=null) WordStructureView(structure!!,zoom,pageDark,signature,signaturePage,sx,sy,sw,place,{place=true},{x,y->sx=x;sy=y},{sw=it},behind,{removeSignature()},{signDialog=true},{signaturePage=it;place=true})
+    if(!odt && structure!=null) WordStructureView(structure!!,zoom,pageDark,signature,signaturePage,sx,sy,sw,place,{place=true},{x,y->sx=x;sy=y},{sw=it},behind,{removeSignature()},{signDialog=true},{signaturePage=it;place=true},inlineEdit,changes,{index,text->changes[index]=text})
     else if (failure != null) Text("No se pudo abrir: " + failure)
     else if (value == null) CircularProgressIndicator()
     else Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
