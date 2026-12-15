@@ -56,6 +56,17 @@ internal fun EcoPdfReader(uri: Uri,pageDark:Boolean=false) {
             }
         }
     }
+    val exportWord=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")) { target ->
+        if(target!=null) {
+            busy=true
+            scope.launch {
+                try { withContext(Dispatchers.IO){EcoPdfTools.exportDocx(context,uri,target)}; status="DOCX de texto guardado" }
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(e:Exception){status="Error: "+e.message}
+                finally{busy=false}
+            }
+        }
+    }
     val exportText = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { target ->
         if(target != null) {
             busy=true
@@ -110,6 +121,7 @@ internal fun EcoPdfReader(uri: Uri,pageDark:Boolean=false) {
                 }
             }) { Text("Seleccionar texto") }
             TextButton(enabled=!busy && count>0,onClick={targetPage=list.firstVisibleItemIndex;pickStamp.launch(arrayOf("image/*"))}) { Text("Insertar firma / imagen") }
+            TextButton(enabled=!busy && count>0,onClick={exportWord.launch("ECOOffice-convertido.docx")}) { Text("PDF a Word (texto)") }
             TextButton(enabled=!busy && count>0,onClick={exportText.launch("ECOOffice-texto.txt")}) { Text("Extraer texto") }
             TextButton(enabled=!busy && count>0,onClick={targetPage=list.firstVisibleItemIndex; note=""; edit=true}) { Text("Agregar texto") }
         }

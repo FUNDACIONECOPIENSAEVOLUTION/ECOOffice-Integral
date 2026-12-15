@@ -44,6 +44,23 @@ internal object EcoPdfTools {
             }
         } finally {bitmap.recycle()}
     }
+    fun exportDocx(context:Context,source:Uri,target:Uri) {
+        require(source!=target)
+        val text=read(context,source) { doc ->
+            require(doc.numberOfPages in 1..300)
+            val writer=object:java.io.Writer() {
+                val text=StringBuilder()
+                override fun write(cbuf:CharArray,off:Int,len:Int) { require(text.length+len<=500000) {"Texto demasiado extenso"}; text.append(cbuf,off,len) }
+                override fun flush(){}
+                override fun close(){}
+            }
+            PDFTextStripper().writeText(doc,writer)
+            writer.text.toString()
+        }
+        require(text.isNotBlank()) {"PDF sin texto digital: necesita OCR"}
+        val out=context.contentResolver.openOutputStream(target,"wt") ?: error("Destino inaccesible")
+        out.use { EcoDocxWriter.write(text,it) }
+    }
     fun extractText(context: Context, source: Uri, target: Uri) {
         require(source != target)
         read(context, source) { doc ->

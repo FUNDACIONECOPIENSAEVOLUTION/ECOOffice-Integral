@@ -1,6 +1,11 @@
 package org.ecopiensa.ecooffice
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
@@ -67,19 +72,46 @@ internal fun readDocxText(input: java.io.InputStream): String {
 @Composable
 internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,pageDark:Boolean=false) {
     val resolver = LocalContext.current.contentResolver
+    val scope=rememberCoroutineScope()
+    var originalText by remember(uri){mutableStateOf<String?>(null)}
+    var draft by remember(uri){mutableStateOf<String?>(null)}
+    var editing by remember(uri){mutableStateOf(false)}
+    var saving by remember(uri){mutableStateOf(false)}
+    var status by remember(uri){mutableStateOf("")}
+    val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")) { target ->
+        val text=draft
+        if(target!=null && text!=null) {
+            saving=true
+            scope.launch {
+                try { withContext(Dispatchers.IO){require(target!=uri); (resolver.openOutputStream(target,"wt") ?: error("Destino inaccesible")).use { EcoDocxWriter.write(text,it) }};status="Copia DOCX guardada";editing=false }
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(e:Exception){status=e.message ?: "Error guardando"}
+                finally{saving=false}
+            }
+        }
+    }
     var value by remember(uri) { mutableStateOf<List<String>?>(null) }
     var failure by remember(uri) { mutableStateOf<String?>(null) }
     LaunchedEffect(uri) {
         try {
-            value = withContext(Dispatchers.IO) {
+            val text = withContext(Dispatchers.IO) {
                 val input = resolver.openInputStream(uri) ?: throw IllegalStateException("Sin acceso al documento")
-                NativeCore.paginateSafe(input.use { if (odt) readOdtText(it) else readDocxText(it) })
+                input.use { if (odt) readOdtText(it) else readDocxText(it) }
             }
+            originalText=text
+            value=withContext(Dispatchers.Default){NativeCore.paginateSafe(text)}
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { failure = e.message ?: "Error de lectura" }
     }
     Text(if (odt) "EcoWord · Vista de texto ODT" else "EcoWord · Vista de texto DOCX")
     Text("Vista paginada aproximada A4 · solo texto. No reproduce el formato original.")
+    if(originalText!=null) OutlinedButton(onClick={if(draft==null)draft=originalText;editing=true}) {Text("Editar texto y guardar copia DOCX")}
+    if(status.isNotBlank()) Text(status)
+    if(editing) AlertDialog(onDismissRequest={if(!saving) editing=false},title={Text("Editar copia de texto")},text={Column {
+        Text("La copia no conserva estilos, imágenes ni tablas del original.")
+        OutlinedTextField(value=draft.orEmpty(),onValueChange={draft=it.take(500000)},modifier=Modifier.fillMaxWidth().height(250.dp),enabled=!saving)
+        if(saving) LinearProgressIndicator()
+    }},confirmButton={TextButton(enabled=!saving,onClick={save.launch("ECOOffice-editado.docx")}){Text("Guardar DOCX")}},dismissButton={TextButton(enabled=!saving,onClick={editing=false}){Text("Volver")}})
     if (failure != null) Text("No se pudo abrir: " + failure)
     else if (value == null) CircularProgressIndicator()
     else Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
