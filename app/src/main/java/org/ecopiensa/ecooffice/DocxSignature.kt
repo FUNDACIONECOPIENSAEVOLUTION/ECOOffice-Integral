@@ -28,13 +28,7 @@ internal object DocxSignature {
             parts[e.name]=out.toByteArray()
         }
     }
-    val f=DocumentBuilderFactory.newInstance().apply{
-        isNamespaceAware=true
-        setFeature("http://apache.org/xml/features/disallow-doctype-decl",true)
-        setFeature("http://xml.org/sax/features/external-general-entities",false)
-        setFeature("http://xml.org/sax/features/external-parameter-entities",false)
-    }
-    fun parse(bytes:ByteArray):Document=f.newDocumentBuilder().parse(bytes.inputStream())
+    fun parse(bytes:ByteArray):Document=parseOfficeXml(bytes)
     fun xml(path:String)=parse(parts[path]?:error("Falta "+path))
     fun save(path:String,d:Document){val o=ByteArrayOutputStream();TransformerFactory.newInstance().newTransformer().transform(DOMSource(d),StreamResult(o));parts[path]=o.toByteArray()}
     val document=xml("word/document.xml")

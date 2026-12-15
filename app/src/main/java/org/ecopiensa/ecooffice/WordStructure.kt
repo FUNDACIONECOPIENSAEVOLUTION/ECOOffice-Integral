@@ -10,8 +10,8 @@ private const val W="http://schemas.openxmlformats.org/wordprocessingml/2006/mai
 private const val A="http://schemas.openxmlformats.org/drawingml/2006/main"
 private const val R="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 private const val REL="http://schemas.openxmlformats.org/package/2006/relationships"
-internal data class WordRun(val text:String,val bold:Boolean=false,val italic:Boolean=false,val halfPoints:Int?=null)
-internal data class WordParagraph(val runs:List<WordRun>,val align:String,val pictures:List<String>,val breakBefore:Boolean)
+internal data class WordRun(val text:String,val bold:Boolean=false,val italic:Boolean=false,val halfPoints:Int?=null,val color:String?=null,val font:String?=null)
+internal data class WordParagraph(val runs:List<WordRun>,val align:String,val pictures:List<String>,val breakBefore:Boolean,val pictureWidths:List<Long?> = emptyList(),val before:Int=0,val after:Int=0)
 internal data class WordStructure(val body:List<WordParagraph>,val header:List<WordParagraph>,val footer:List<WordParagraph>,val media:Map<String,ByteArray>,val width:Int,val height:Int,val margins:List<Int>)
 private fun Element.children(ns:String,name:String):List<Element> = (0 until childNodes.length).mapNotNull{childNodes.item(it) as? Element}.filter{it.namespaceURI==ns && it.localName==name}
 private fun Element.first(ns:String,name:String)=children(ns,name).firstOrNull()
@@ -30,13 +30,7 @@ internal fun readWordStructure(input:InputStream):WordStructure {
             if(keep){require(e.name !in parts);parts[e.name]=out.toByteArray()}
         }
     }
-    val factory=DocumentBuilderFactory.newInstance().apply{
-        isNamespaceAware=true
-        setFeature("http://xml.org/sax/features/external-general-entities",false)
-        setFeature("http://xml.org/sax/features/external-parameter-entities",false)
-        setFeature("http://apache.org/xml/features/disallow-doctype-decl",true)
-    }
-    fun xml(path:String):Element?=parts[path]?.let{factory.newDocumentBuilder().parse(it.inputStream()).documentElement}
+    fun xml(path:String):Element?=parts[path]?.let{parseOfficeXml(it).documentElement}
     fun rels(path:String):Map<String,String>{
         val file=path.substringAfterLast('/')
         val dir=path.substringBeforeLast('/')
@@ -46,17 +40,33 @@ internal fun readWordStructure(input:InputStream):WordStructure {
             else e.getAttribute("Id") to (if(target.startsWith('/')) target.trimStart('/') else "$dir/$target")
         }.toMap()
     }
+    val stylesRoot=xml("word/styles.xml")
+    val styles=stylesRoot?.desc(W,"style").orEmpty().associateBy{it.w("styleId")}
+    val defaults=stylesRoot?.desc(W,"docDefaults")?.firstOrNull()
+    fun styleChain(id:String):List<Element>{
+        val result=mutableListOf<Element>();val visited=mutableSetOf<String>();var key=id
+        while(key.isNotBlank()&&visited.add(key)&&result.size<32){val style=styles[key]?:break;result.add(style);key=style.first(W,"basedOn")?.w("val").orEmpty()}
+        return result
+    }
     fun paragraphs(root:Element?,path:String):List<WordParagraph>{
         val rel=rels(path)
         return root?.desc(W,"p").orEmpty().take(5000).map{p->
             val pp=p.first(W,"pPr")
+            val pStyle=pp?.first(W,"pStyle")?.w("val")?:styles.values.firstOrNull{it.w("type")=="paragraph"&&it.w("default")=="1"}?.w("styleId").orEmpty()
+            val chain=styleChain(pStyle)
+            val pProps=listOfNotNull(pp)+chain.mapNotNull{it.first(W,"pPr")}+listOfNotNull(defaults?.desc(W,"pPr")?.firstOrNull())
+            fun pVal(n:String,attr:String="val")=pProps.firstNotNullOfOrNull{it.first(W,n)?.w(attr)?.takeIf{v->v.isNotBlank()}}
             val runs=p.desc(W,"r").map{r->
                 val prop=r.first(W,"rPr")
                 val text=buildString { for(i in 0 until r.childNodes.length){val c=r.childNodes.item(i) as? Element ?: continue;if(c.namespaceURI==W) when(c.localName){"t"->append(c.textContent);"tab"->append('\t');"br"->if(c.w("type")!="page")append('\n')}} }
-                fun flag(n:String)=prop?.first(W,n)?.let{it.w("val") !in listOf("0","false","off")}==true
-                WordRun(text,flag("b"),flag("i"),prop?.first(W,"sz")?.w("val")?.toIntOrNull()?.coerceIn(12,144))
+                val props=listOfNotNull(prop)+styleChain(prop?.first(W,"rStyle")?.w("val").orEmpty()).mapNotNull{it.first(W,"rPr")}+chain.mapNotNull{it.first(W,"rPr")}+listOfNotNull(defaults?.desc(W,"rPr")?.firstOrNull())
+                fun valOf(n:String,attr:String="val")=props.firstNotNullOfOrNull{it.first(W,n)?.w(attr)?.takeIf{v->v.isNotBlank()}}
+                fun flag(n:String)=props.firstNotNullOfOrNull{it.first(W,n)}?.w("val")?.let{it !in listOf("0","false","off")}==true
+                WordRun(text,flag("b"),flag("i"),valOf("sz")?.toIntOrNull()?.coerceIn(12,144),valOf("color"),valOf("rFonts","ascii"))
             }
-            WordParagraph(runs,pp?.first(W,"jc")?.w("val")?:"left",p.desc(A,"blip").mapNotNull{rel[it.getAttributeNS(R,"embed")]}.filter{it.startsWith("word/media/") && it in parts},pp?.first(W,"pageBreakBefore")!=null)
+            val drawings=p.desc(W,"drawing")
+            val pics=drawings.flatMap{d->d.desc(A,"blip").mapNotNull{b->rel[b.getAttributeNS(R,"embed")]?.takeIf{it.startsWith("word/media/")&&it in parts}?.let{target->target to d.desc("http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing","extent").firstOrNull()?.getAttribute("cx")?.toLongOrNull()}}}
+            WordParagraph(runs,pVal("jc")?:"left",pics.map{it.first},pProps.firstNotNullOfOrNull{it.first(W,"pageBreakBefore")}?.w("val")?.let{it !in listOf("0","false","off")}==true,pics.map{it.second},pVal("spacing","before")?.toIntOrNull()?.coerceIn(0,2000)?:0,pVal("spacing","after")?.toIntOrNull()?.coerceIn(0,2000)?:0)
         }
     }
     val path="word/document.xml"

@@ -15,6 +15,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,16 +29,17 @@ import kotlinx.coroutines.withContext
     BoxWithConstraints(Modifier.fillMaxWidth().background(bg)){
         val w=maxWidth
         val h=w*(doc.height.toFloat()/doc.width)
-        val factor=(w.value/595f).coerceAtLeast(0.1f)
+        val factor=(w.value/(doc.width/20f)).coerceAtLeast(0.1f)
         Column(Modifier.fillMaxWidth().heightIn(min=h).padding(start=w*(doc.margins[0].toFloat()/doc.width).coerceAtMost(.35f),end=w*(doc.margins[2].toFloat()/doc.width).coerceAtMost(.35f),top=w*(doc.margins[1].toFloat()/doc.width).coerceAtMost(.35f),bottom=w*(doc.margins[3].toFloat()/doc.width).coerceAtMost(.35f))){
             @Composable fun paragraphs(items:List<WordParagraph>){
                 for(p in items){
                     if(p.breakBefore) Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height((p.before/20f*factor).dp))
                     val s=buildAnnotatedString {
-                        for(r in p.runs) withStyle(SpanStyle(fontSize=((r.halfPoints?:22)/2f*factor).sp,fontWeight=if(r.bold) FontWeight.Bold else FontWeight.Normal,fontStyle=if(r.italic) FontStyle.Italic else FontStyle.Normal)){append(r.text)}
+                        for(r in p.runs) withStyle(SpanStyle(fontSize=((r.halfPoints?:22)/2f*factor).sp,fontWeight=if(r.bold) FontWeight.Bold else FontWeight.Normal,fontStyle=if(r.italic) FontStyle.Italic else FontStyle.Normal,color=r.color?.takeIf{it.matches(Regex("[0-9A-Fa-f]{6}"))}?.let{Color(0xFF000000 or it.toLong(16))}?:fg,fontFamily=when(r.font?.lowercase()){ "times new roman","cambria","georgia"->FontFamily.Serif;"courier new","consolas"->FontFamily.Monospace;else->FontFamily.SansSerif})){append(r.text)}
                     }
                     if(s.isNotEmpty()) SelectionContainer{Text(s,color=fg,modifier=Modifier.fillMaxWidth(),textAlign=when(p.align){"center"->TextAlign.Center;"right"->TextAlign.End;"both"->TextAlign.Justify;else->TextAlign.Start})}
-                    for(path in p.pictures){
+                    for((index,path) in p.pictures.withIndex()){
                         val bytes=doc.media[path]
                         var image by remember(bytes){mutableStateOf<android.graphics.Bitmap?>(null)}
                         LaunchedEffect(bytes){if(bytes!=null)image=withContext(Dispatchers.IO){
@@ -48,9 +51,12 @@ import kotlinx.coroutines.withContext
                                 BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})
                             }
                         }}
-                        image?.let{Image(it.asImageBitmap(),"Imagen del documento",Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height))}
+                        image?.let{bitmap->
+                            val fraction=p.pictureWidths.getOrNull(index)?.let{(it/635f/(doc.width-doc.margins[0]-doc.margins[2]).coerceAtLeast(1)).coerceIn(.02f,1f)}?:1f
+                            Image(bitmap.asImageBitmap(),"Imagen del documento",Modifier.align(when(p.align){"center"->Alignment.CenterHorizontally;"right"->Alignment.End;else->Alignment.Start}).fillMaxWidth(fraction).aspectRatio(bitmap.width.toFloat()/bitmap.height))
+                        }
                     }
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height((p.after/20f*factor).dp))
                 }
             }
             paragraphs(doc.header)

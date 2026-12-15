@@ -127,7 +127,7 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
                 input.use { if (odt) readOdtText(it) else readDocxText(it) }
             }
             originalText=text
-            value=withContext(Dispatchers.Default){NativeCore.paginateSafe(text)}
+            value=withContext(Dispatchers.Default){text.split(Regex("\\n(?=\\S)")).chunked(36).map{it.joinToString("\n")}}
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { failure = e.message ?: "Error de lectura" }
     }
