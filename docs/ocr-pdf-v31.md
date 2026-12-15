@@ -1,0 +1,2 @@
+# V31 searchable PDF
+Optional OCR on each scan page. PDFBox writes the original page image with an invisible word layer using Tesseract word bounding rectangles. Standard Helvetica WinAnsi encoding supports typical Spanish/English text; unsupported glyphs are skipped. Layout is approximate, not a fully editable reconstruction. Image-only export remains available. No network OCR and no additional Android permissions. Compilation and physical text extraction tests pending.

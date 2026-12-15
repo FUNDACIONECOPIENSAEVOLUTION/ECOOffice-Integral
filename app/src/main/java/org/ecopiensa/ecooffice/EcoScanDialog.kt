@@ -34,17 +34,22 @@ import kotlinx.coroutines.withContext
     var right by remember{mutableStateOf(0f)}
     var top by remember{mutableStateOf(0f)}
     var bottom by remember{mutableStateOf(0f)}
+    var searchable by remember{mutableStateOf(false)}
     var language by remember{mutableStateOf("spa+eng")}
     var recognized by remember{mutableStateOf<String?>(null)}
     val pdfSave=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){target->
         if(target!=null && pages.isNotEmpty()){
             val snapshot=pages.toList()
-            busy=true
+            val useOcr=searchable;val lang=language
+            busy=true;status="Preparando PDF…"
+            var words=0
             scope.launch{
                 try{withContext(Dispatchers.IO){
                     require(target!=source){"El destino no puede ser el archivo original"}
-                    (resolver.openOutputStream(target,"wt")?:error("Destino inaccesible")).use{EcoScanPdf.write(snapshot,it)}
-                };status="PDF de "+snapshot.size+" páginas guardado"}
+                    (resolver.openOutputStream(target,"wt")?:error("Destino inaccesible")).use{out->
+                        if(useOcr)words=EcoSearchablePdf.write(context,snapshot,lang,out) else EcoScanPdf.write(snapshot,out)
+                    }
+                };status="PDF de "+snapshot.size+" páginas guardado"+(if(useOcr) " · "+words+" palabras OCR incorporadas" else "")}
                 catch(e:kotlinx.coroutines.CancellationException){throw e}
                 catch(e:Exception){status=e.message?:"Error exportando PDF"}
                 finally{busy=false}
@@ -196,8 +201,12 @@ import kotlinx.coroutines.withContext
                         TextButton(enabled=!busy,onClick={pages.removeAt(index)}){Text("Quitar")}
                     }
                 }
-                Button(enabled=!busy,onClick={pdfSave.launch("ECOOffice-escaneo.pdf")}){Text("Guardar PDF multipágina")}
-                Text("PDF de imágenes. La capa de texto OCR aún no está incluida.")
+                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                    Checkbox(checked=searchable,onCheckedChange={searchable=it},enabled=!busy)
+                    Text("PDF buscable (OCR local)")
+                }
+                Button(enabled=!busy,onClick={pdfSave.launch(if(searchable)"ECOOffice-OCR.pdf" else "ECOOffice-escaneo.pdf")}){Text("Guardar PDF multipágina")}
+                Text(if(searchable)"Conserva la imagen y añade palabras invisibles. Verifica el reconocimiento antes de usarlo." else "PDF de imágenes sin texto seleccionable.")
             }
             if(recognized!=null){
                 OutlinedTextField(value=recognized.orEmpty(),onValueChange={recognized=it.take(500000)},modifier=Modifier.fillMaxWidth().height(160.dp),label={Text("Texto reconocido editable")})
