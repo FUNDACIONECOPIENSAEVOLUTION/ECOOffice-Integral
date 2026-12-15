@@ -28,7 +28,11 @@ internal object EcoPdfTools {
         var sample=1
         while(maxOf(opts.outWidth,opts.outHeight)/sample>2048) sample*=2
         val bitmap=resolver.openInputStream(image)?.use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply{inSampleSize=sample}) } ?: error("Imagen inválida")
-        try {
+        try { addBitmap(context,source,target,bitmap,pageIndex,x,y,width) } finally {bitmap.recycle()}
+    }
+    fun addBitmap(context:Context,source:Uri,target:Uri,bitmap:android.graphics.Bitmap,pageIndex:Int,x:Float,y:Float,width:Float) {
+        require(source!=target)
+        val resolver=context.contentResolver
             read(context,source) { doc ->
                 require(pageIndex in 0 until doc.numberOfPages)
                 val page=doc.getPage(pageIndex)
@@ -42,7 +46,6 @@ internal object EcoPdfTools {
                 val out=resolver.openOutputStream(target,"wt") ?: error("Destino inaccesible")
                 out.use { doc.save(it) }
             }
-        } finally {bitmap.recycle()}
     }
     fun exportDocx(context:Context,source:Uri,target:Uri) {
         require(source!=target)

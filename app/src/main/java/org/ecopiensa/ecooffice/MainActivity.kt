@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
             IconButton(onClick={chosen=null; displayName="Ningún documento seleccionado"}) { Icon(Icons.Default.ArrowBack,"Cerrar") }
             Text(displayName,modifier=Modifier.weight(1f),maxLines=1)
             TextButton(onClick={pageMode=when(pageMode){"Claro"->"Oscuro";"Oscuro"->"Sistema";else->"Claro"};prefs.edit().putString("pageMode",pageMode).apply()}) { Text(pageMode) }
-            TextButton(onClick={ink=true}) { Text("Firma") }
+            if(!displayName.endsWith(".pdf",true) && contentResolver.getType(openUri)!="application/pdf") TextButton(onClick={ink=true}) { Text("Firma PNG") }
             IconButton(onClick={radial=true}) { Icon(Icons.Default.MoreVert,"Acciones") }
           }
           Box(Modifier.weight(1f).fillMaxWidth()) { key(openUri) { DocumentPreview(openUri, displayName,pageDark) } }
@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
         Row(verticalAlignment=Alignment.CenterVertically) {
           Image(painterResource(R.drawable.foundation_logo),"Fundación Ecopiensa Evolution",modifier=Modifier.size(48.dp))
           Spacer(Modifier.width(12.dp))
-          Column { Text("ECOOffice",fontSize=27.sp,fontWeight=FontWeight.Bold); Text("Integral · Fundación Ecopiensa Evolution",fontSize=11.sp,color=green) }
+          Column { Text("ECOOffice",fontSize=27.sp,fontWeight=FontWeight.Bold); Text("Integral · Fundación Ecopiensa Evolution",fontSize=11.sp,color=green); Text("Versión "+EcoUpdate.installedLabel(this@MainActivity),fontSize=12.sp) }
         }
         if(chosen == null) Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(24.dp)) {
           Column(Modifier.fillMaxWidth().padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {

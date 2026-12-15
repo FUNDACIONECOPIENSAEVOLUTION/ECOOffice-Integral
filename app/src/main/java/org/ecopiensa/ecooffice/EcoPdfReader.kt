@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,21 +37,25 @@ internal fun EcoPdfReader(uri: Uri,pageDark:Boolean=false) {
     var status by remember(uri) { mutableStateOf("") }
     var busy by remember(uri) { mutableStateOf(false) }
     var targetPage by remember(uri) { mutableStateOf(0) }
+    var inkOpen by remember(uri){mutableStateOf(false)}
+    var drawn by remember(uri){mutableStateOf<Bitmap?>(null)}
+    var pagePreview by remember(uri){mutableStateOf<Bitmap?>(null)}
     var stamp by remember(uri) { mutableStateOf<Uri?>(null) }
     var stampX by remember(uri) { mutableStateOf(0.8f) }
     var stampY by remember(uri) { mutableStateOf(0.9f) }
     var stampWidth by remember(uri) { mutableStateOf(0.25f) }
     var stampDialog by remember(uri) { mutableStateOf(false) }
     val pickStamp=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected ->
-        if(selected!=null) { stamp=selected; stampDialog=true }
+        if(selected!=null) { drawn=null; stamp=selected; stampDialog=true }
     }
     val saveStamp=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { target ->
         val selected=stamp
-        if(target!=null && selected!=null) {
+        val signature=drawn
+        if(target!=null && (selected!=null || signature!=null)) {
             val page=targetPage; val x=stampX; val y=stampY; val w=stampWidth
             busy=true
             scope.launch {
-                try { withContext(Dispatchers.IO){EcoPdfTools.addImage(context,uri,target,selected,page,x,y,w)};status="Copia PDF con imagen o firma guardada" }
+                try { withContext(Dispatchers.IO){if(signature!=null) EcoPdfTools.addBitmap(context,uri,target,signature,page,x,y,w) else EcoPdfTools.addImage(context,uri,target,requireNotNull(selected),page,x,y,w)};status="Copia PDF con imagen o firma guardada" }
                 catch(e:kotlinx.coroutines.CancellationException){throw e}
                 catch(e:Exception){status="Error: "+e.message}
                 finally {busy=false}
@@ -120,6 +126,7 @@ internal fun EcoPdfReader(uri: Uri,pageDark:Boolean=false) {
                     finally {busy=false}
                 }
             }) { Text("Seleccionar texto") }
+            TextButton(enabled=!busy && count>0,onClick={targetPage=list.firstVisibleItemIndex;inkOpen=true}) { Text("Firmar aquí") }
             TextButton(enabled=!busy && count>0,onClick={targetPage=list.firstVisibleItemIndex;pickStamp.launch(arrayOf("image/*"))}) { Text("Insertar firma / imagen") }
             TextButton(enabled=!busy && count>0,onClick={exportWord.launch("ECOOffice-convertido.docx")}) { Text("PDF a Word (texto)") }
             TextButton(enabled=!busy && count>0,onClick={exportText.launch("ECOOffice-texto.txt")}) { Text("Extraer texto") }
@@ -134,8 +141,42 @@ internal fun EcoPdfReader(uri: Uri,pageDark:Boolean=false) {
                 }
             },confirmButton={TextButton(onClick={selectable=null}){Text("Cerrar")}})
         }
+        if(inkOpen) EcoInkDialog(onInsert={bitmap->drawn=bitmap;stamp=null;stampDialog=true},onClose={inkOpen=false})
+        LaunchedEffect(stampDialog,targetPage) {
+            pagePreview=null
+            if(stampDialog && drawn!=null) try {
+                pagePreview=withContext(Dispatchers.IO){
+                    val fd=resolver.openFileDescriptor(uri,"r") ?: error("PDF inaccesible")
+                    val renderer=try{PdfRenderer(fd)}catch(e:Exception){fd.close();throw e}
+                    renderer.use{r->r.openPage(targetPage).use{p->
+                        val s=800f/maxOf(p.width,p.height)
+                        Bitmap.createBitmap((p.width*s).toInt().coerceAtLeast(1),(p.height*s).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888).apply{eraseColor(android.graphics.Color.WHITE);p.render(this,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)}
+                    }}
+                }
+            } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){status=e.message ?: "Vista previa no disponible"}
+        }
         if(stampDialog) AlertDialog(onDismissRequest={stampDialog=false},title={Text("Firma o imagen · página ${targetPage+1}")},text={
-            Column {
+            Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState())) {
+                val page=pagePreview;val signature=drawn
+                if(page!=null && signature!=null) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(page.width.toFloat()/page.height)) {
+                        Image(page.asImageBitmap(),"Página de destino",Modifier.fillMaxSize())
+                        val b=NativeCore.imagePlacement(page.width.toFloat(),page.height.toFloat(),signature.width.toFloat()/signature.height,stampX,stampY,stampWidth)
+                        if(b!=null) {
+                            val sw=maxWidth*(b[2]/page.width); val sh=maxHeight*(b[3]/page.height)
+                            Image(signature.asImageBitmap(),"Firma manuscrita",Modifier.offset(x=maxWidth*(b[0]/page.width),y=maxHeight*(1f-(b[1]+b[3])/page.height)).size(sw,sh)
+                                .pointerInput(page,signature,stampWidth){
+                                    detectDragGestures { change,delta->
+                                        change.consume()
+                                        val freeX=(page.width-b[2]).coerceAtLeast(1f)
+                                        val freeY=(page.height-b[3]).coerceAtLeast(1f)
+                                        stampX=(stampX+delta.x/size.width.coerceAtLeast(1)*b[2]/freeX).coerceIn(0f,1f)
+                                        stampY=(stampY+delta.y/size.height.coerceAtLeast(1)*b[3]/freeY).coerceIn(0f,1f)
+                                    }
+                                })
+                        }
+                    }
+                }
                 Text("Selecciona la posición y tamaño. Se guarda una copia; el original permanece intacto.")
                 Text("Horizontal: ${(stampX*100).toInt()} %")
                 Slider(value=stampX,onValueChange={stampX=it})

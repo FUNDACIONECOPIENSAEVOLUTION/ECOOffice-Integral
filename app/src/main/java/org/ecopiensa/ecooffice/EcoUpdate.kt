@@ -75,13 +75,17 @@ internal object EcoUpdate {
         while(true) { val n=read(buf); if(n<0) break; require(out.size()+n<=max); out.write(buf,0,n) }
         return out.toByteArray()
     }
+    fun installedLabel(context:Context):String {
+        val info=context.packageManager.getPackageInfo(context.packageName,0)
+        return (info.versionName ?: "?")+" (V"+installedVersion(context)+")"
+    }
     @Suppress("DEPRECATION")
     fun installedVersion(context:Context):Long {
         val info=context.packageManager.getPackageInfo(context.packageName,0)
         return if(Build.VERSION.SDK_INT>=28) info.longVersionCode else info.versionCode.toLong()
     }
     @Suppress("DEPRECATION")
-    fun verify(context:Context,file:File) {
+    fun verify(context:Context,file:File,expectedVersion:Long?=null) {
         val pm=context.packageManager
         val flags=if(Build.VERSION.SDK_INT>=28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val current=pm.getPackageInfo(context.packageName,flags)
@@ -89,6 +93,7 @@ internal object EcoUpdate {
         require(candidate.packageName==context.packageName) { "Paquete incorrecto" }
         val oldVersion=if(Build.VERSION.SDK_INT>=28) current.longVersionCode else current.versionCode.toLong()
         val newVersion=if(Build.VERSION.SDK_INT>=28) candidate.longVersionCode else candidate.versionCode.toLong()
+        require(expectedVersion==null || newVersion==expectedVersion) {"La versión del APK no coincide con la publicación"}
         require(newVersion>oldVersion) { "La versión no es superior a la instalada" }
         val old=if(Build.VERSION.SDK_INT>=28) current.signingInfo?.apkContentsSigners else current.signatures
         val fresh=if(Build.VERSION.SDK_INT>=28) candidate.signingInfo?.apkContentsSigners else candidate.signatures
@@ -107,7 +112,7 @@ internal object EcoUpdate {
                 }
             }
             require(hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }.equals(release.digest,true)) { "SHA-256 incorrecto" }
-            verify(context,file)
+            verify(context,file,release.versionCode)
             return file
         } catch(e:Exception) { file.delete(); throw e }
     }
@@ -119,34 +124,34 @@ internal fun EcoUpdatePanel() {
     var release by remember { mutableStateOf<EcoUpdate.Release?>(null) }
     var apk by remember { mutableStateOf<File?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Buscando actualizaciones…") }
     val installed=remember { EcoUpdate.installedVersion(context) }
     Text("ECOUpdate · Actualizaciones")
-    Text("Versión instalada: "+installed)
+    Text("Versión instalada: "+EcoUpdate.installedLabel(context))
     LaunchedEffect(Unit) {
         busy=true
         try {
             val latest=withContext(Dispatchers.IO) { EcoUpdate.latest() }
-            if(latest.versionCode>installed) { release=latest; status="Actualización disponible: "+latest.tag }
-            else status="ECOOffice está actualizado"
+            if(latest.versionCode>installed) { release=latest; status="Actualización pendiente: "+latest.tag }
+            else status="Ya cuentas con la última actualización publicada (V"+installed+")"
         } catch(e:kotlinx.coroutines.CancellationException) { throw e }
         catch(e:Exception) { status="Consulta automática no disponible: "+e.message }
         finally { busy=false }
     }
     OutlinedButton(enabled=!busy,onClick={
-        busy=true; release=null; apk?.delete(); apk=null
+        busy=true; status="Buscando actualizaciones…"; release=null; apk?.delete(); apk=null
         scope.launch {
-            try { val latest=withContext(Dispatchers.IO) { EcoUpdate.latest() }; if(latest.versionCode>installed) { release=latest; status="Actualización disponible: "+latest.tag } else status="ECOOffice está actualizado" }
+            try { val latest=withContext(Dispatchers.IO) { EcoUpdate.latest() }; if(latest.versionCode>installed) { release=latest; status="Actualización pendiente: "+latest.tag } else status="Ya cuentas con la última actualización publicada (V"+installed+")" }
             catch(e:kotlinx.coroutines.CancellationException) { throw e }
-            catch(e:Exception) { status=e.message ?: "Error de conexión" }
+            catch(e:Exception) { status="No se pudo comprobar la última versión: "+(e.message ?: "Error de conexión") }
             finally { busy=false }
         }
     }) { Text("Buscar actualización") }
     release?.let { r ->
         OutlinedButton(enabled=!busy,onClick={
-            busy=true
+            busy=true; status="Descargando actualización…"
             scope.launch {
-                try { apk?.delete(); apk=null; apk=withContext(Dispatchers.IO) { EcoUpdate.download(context,r) }; status="APK verificado" }
+                try { apk?.delete(); apk=null; apk=withContext(Dispatchers.IO) { EcoUpdate.download(context,r) }; status="Actualización descargada y verificada. Lista para instalar." }
                 catch(e:kotlinx.coroutines.CancellationException) { throw e }
                 catch(e:Exception) { status=e.message ?: "Error de descarga" }
                 finally { busy=false }
@@ -162,6 +167,7 @@ internal fun EcoUpdatePanel() {
                 } else {
                     EcoUpdate.verify(context,file)
                     val uri=FileProvider.getUriForFile(context,context.packageName+".updates",file)
+                    status="Instalación pendiente de confirmación de Android"
                     context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                 }
             } catch(e:Exception) { status=e.message ?: "No se pudo abrir instalador" }
@@ -210,7 +216,7 @@ internal fun EcoUpdateOnOpen(document: Uri?) {
                 if(file!=null) install(file) else {
                     busy=true
                     scope.launch {
-                        try { val downloaded=withContext(Dispatchers.IO){EcoUpdate.download(context,r)}; ready=downloaded; status="APK verificado"; install(downloaded) }
+                        try { val downloaded=withContext(Dispatchers.IO){EcoUpdate.download(context,r)}; ready=downloaded; status="Actualización descargada y verificada. Lista para instalar."; install(downloaded) }
                         catch(e:kotlinx.coroutines.CancellationException){throw e}
                         catch(e:Exception){status=e.message ?: "Error de descarga"}
                         finally {busy=false}

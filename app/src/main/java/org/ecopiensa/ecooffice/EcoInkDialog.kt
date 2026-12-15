@@ -29,9 +29,30 @@ import kotlinx.coroutines.withContext
 
 private data class InkStroke(val points: List<Offset>, val color: Color, val width: Float)
 
+private fun renderInk(snapshot:List<InkStroke>,aspect:Float):Bitmap {
+                        val points = snapshot.flatMap { s -> s.points.flatMap { listOf(it.x,it.y) } }.toFloatArray()
+                        val b = NativeCore.inkBoundsSafe(points) ?: error("Motor Rust no disponible o trazos inválidos")
+                        val w=1200f
+                        val h=w/aspect.coerceIn(0.5f,5f)
+                        val bitmap=Bitmap.createBitmap((b[2]*w).toInt().coerceAtLeast(1),(b[3]*h).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+                        try {
+                            val c=android.graphics.Canvas(bitmap)
+                            c.translate(-b[0]*w,-b[1]*h)
+                            for (s in snapshot) {
+                                val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    this.color=s.color.toArgb(); strokeWidth=s.width*w; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND
+                                }
+                                val p=s.points
+                                if(p.size==1) c.drawCircle(p[0].x*w,p[0].y*h,paint.strokeWidth/2,paint)
+                                else p.zipWithNext().forEach { (a,z) -> c.drawLine(a.x*w,a.y*h,z.x*w,z.y*h,paint) }
+                            }
+                            return bitmap
+                        } catch(e:Exception) {bitmap.recycle();throw e}
+}
+
 // A separate drawing surface avoids consuming document navigation gestures.
 @Composable
-internal fun EcoInkDialog(onClose: () -> Unit) {
+internal fun EcoInkDialog(onInsert: ((Bitmap) -> Unit)? = null, onClose: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
     val strokes = remember { mutableStateListOf<InkStroke>() }
@@ -50,22 +71,8 @@ internal fun EcoInkDialog(onClose: () -> Unit) {
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
-                        val points = snapshot.flatMap { s -> s.points.flatMap { listOf(it.x,it.y) } }.toFloatArray()
-                        val b = NativeCore.inkBoundsSafe(points) ?: error("Motor Rust no disponible o trazos inválidos")
-                        val w=1200f
-                        val h=w/aspect.coerceIn(0.5f,5f)
-                        val bitmap=Bitmap.createBitmap((b[2]*w).toInt().coerceAtLeast(1),(b[3]*h).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+                        val bitmap=renderInk(snapshot,aspect)
                         try {
-                            val c=android.graphics.Canvas(bitmap)
-                            c.translate(-b[0]*w,-b[1]*h)
-                            for (s in snapshot) {
-                                val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                    this.color=s.color.toArgb(); strokeWidth=s.width*w; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND
-                                }
-                                val p=s.points
-                                if(p.size==1) c.drawCircle(p[0].x*w,p[0].y*h,paint.strokeWidth/2,paint)
-                                else p.zipWithNext().forEach { (a,z) -> c.drawLine(a.x*w,a.y*h,z.x*w,z.y*h,paint) }
-                            }
                             val out=resolver.openOutputStream(target,"wt") ?: error("Destino inaccesible")
                             out.use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
                         } finally { bitmap.recycle() }
@@ -82,7 +89,7 @@ internal fun EcoInkDialog(onClose: () -> Unit) {
         title={ Text("EcoInk · Firma y dibujo") },
         text={
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Text("Dibuja con el dedo. Guarda una imagen transparente; todavía no se inserta en Word.")
+                Text(if(onInsert!=null) "Dibuja con el dedo y pulsa Colocar en PDF." else "Dibuja con el dedo y guarda una imagen transparente.")
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     listOf("Azul" to Color(0xFF173D90),"Negro" to Color.Black,"Rojo" to Color(0xFFB91C1C)).forEach { (name,c) ->
                         TextButton(enabled=!busy,onClick={color=c}) { Text(if(color==c) "$name ✓" else name) }
@@ -131,7 +138,7 @@ internal fun EcoInkDialog(onClose: () -> Unit) {
                 if(status.isNotBlank()) Text(status)
             }
         },
-        confirmButton={TextButton(enabled=!busy && strokes.isNotEmpty(),onClick={save.launch("ECOOffice-firma.png")}) {Text("Guardar PNG")}},
+        confirmButton={TextButton(enabled=!busy && strokes.isNotEmpty(),onClick={if(onInsert==null) save.launch("ECOOffice-firma.png") else { val snapshot=strokes.toList(); val aspect=ratio; busy=true; scope.launch { try { val bitmap=withContext(Dispatchers.Default){renderInk(snapshot,aspect)}; onInsert(bitmap); onClose() } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){status=e.message ?: "Error de firma"} finally{busy=false} } }}) {Text(if(onInsert==null) "Guardar PNG" else "Colocar en PDF")}},
         dismissButton={TextButton(enabled=!busy,onClick=onClose) {Text("Cerrar")}}
     )
 }

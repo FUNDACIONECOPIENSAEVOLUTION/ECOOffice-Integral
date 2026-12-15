@@ -1,0 +1,3 @@
+# V19 — firma directa PDF y estados del actualizador
+
+Firmar aquí abre EcoInk; se devuelve bitmap transparente en memoria, se muestra sobre la página PDF con arrastre y controles de tamaño/posición, se guarda copia PDF. Exportar PNG sigue disponible en inicio y otros formatos. Word aún no inserta firma. Páginas rotadas siguen sin soporte de escritura de firma. Versión instalada visible desde PackageManager; búsqueda, descarga, verificación y autorización del instalador tienen mensajes explícitos. Se verifica también versionCode del APK contra etiqueta. Pruebas físicas pendientes. No se declara instalado hasta que Android lo confirme en la versión mostrada.
