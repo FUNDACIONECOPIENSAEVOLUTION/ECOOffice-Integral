@@ -1,0 +1,41 @@
+name: ECOOffice dependency security review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'rust/**'
+      - '**/*.gradle.kts'
+      - '.github/workflows/security-review.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Rust dependency vulnerability audit
+        run: |
+          mkdir -p audit
+          cargo install cargo-audit --locked
+          cd rust
+          cargo generate-lockfile
+          cargo audit --json > ../audit/rust-audit.json
+      - name: Android runtime dependency inventory
+        if: always()
+        run: |
+          mkdir -p audit
+          gradle --no-daemon :app:dependencies --configuration releaseRuntimeClasspath > audit/android-runtime.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ecooffice-security-evidence
+          path: audit/
