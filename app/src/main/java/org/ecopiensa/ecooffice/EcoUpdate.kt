@@ -18,11 +18,38 @@ import android.app.DownloadManager
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.coroutineContext
 import javax.net.ssl.HttpsURLConnection
 
 internal object EcoUpdate {
     private const val repo = "FUNDACIONECOPIENSAEVOLUTION/ECOOffice-Integral"
+    private val downloadLock=Mutex()
+    private fun prefs(context:Context)=context.getSharedPreferences("eco_update_files",Context.MODE_PRIVATE)
+    fun auto(context:Context)=prefs(context).getBoolean("auto",false)
+    fun setAuto(context:Context,enabled:Boolean){prefs(context).edit().putBoolean("auto",enabled).apply()}
+    private fun cleanupLocked(context:Context){
+        // Only updater-owned cache files and explicitly recorded MediaStore rows.
+        context.cacheDir.listFiles()?.filter{it.isFile&&it.name.matches(Regex("eco-update-.*\\.apk"))}?.forEach{it.delete()}
+        val p=prefs(context)
+        val installed=installedVersion(context)
+        for((key,value) in p.all){
+            if(value !is String)continue
+            val pending=key.startsWith("pending:")
+            val complete=key.startsWith("complete:")
+            if(!pending&&!complete)continue
+            val version=key.substringAfter(':').toLongOrNull()?:continue
+            if(pending||version<=installed){
+                val uri=Uri.parse(value)
+                if(uri.scheme=="content"&&uri.authority=="media"){
+                    val removed=runCatching{context.contentResolver.delete(uri,null,null)}.isSuccess
+                    if(removed)p.edit().remove(key).apply()
+                }
+            }
+        }
+    }
+    suspend fun cleanup(context:Context)=downloadLock.withLock{cleanupLocked(context)}
     data class Release(val tag:String,val url:String,val digest:String,val versionCode:Long)
     private fun connect(url:String): HttpsURLConnection {
         val u=URL(url)
@@ -89,10 +116,30 @@ internal object EcoUpdate {
         return (info.versionName ?: "?")+" (V"+installedVersion(context)+")"
     }
     @Suppress("DEPRECATION")
-    suspend fun downloadVerified(context:Context,release:Release,onProgress:(Float)->Unit):Uri {
+    suspend fun downloadVerified(context:Context,release:Release,onProgress:(Float)->Unit):Uri = downloadLock.withLock {
+        cleanupLocked(context)
         require(Build.VERSION.SDK_INT>=29) {"En Android 8 y 9 utiliza la descarga oficial del navegador."}
         require(release.versionCode>installedVersion(context)) {"Ya tienes esta versión o una superior"}
         require(release.url=="https://github.com/"+repo+"/releases/download/"+release.tag+"/ECOOffice-Android.apk")
+        val p=prefs(context)
+        val completeKey="complete:"+release.versionCode
+        val pendingKey="pending:"+release.versionCode
+        p.getString(completeKey,null)?.let{saved->
+            val uri=Uri.parse(saved)
+            val valid=runCatching{
+                require(uri.scheme=="content"&&uri.authority=="media")
+                val digest=MessageDigest.getInstance("SHA-256")
+                var total=0L
+                (context.contentResolver.openInputStream(uri)?:error("Archivo no disponible")).use{input->
+                    val buffer=ByteArray(65536)
+                    while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=250L*1024*1024);digest.update(buffer,0,n)}
+                }
+                digest.digest().joinToString(""){"%02x".format(it.toInt() and 255)}.equals(release.digest,true)
+            }.getOrDefault(false)
+            if(valid)return@withLock uri
+            runCatching{context.contentResolver.delete(uri,null,null)}
+            p.edit().remove(completeKey).commit()
+        }
         val job=coroutineContext
         val temp=File.createTempFile("eco-update-", ".apk",context.cacheDir)
         var published:Uri?=null
@@ -131,14 +178,16 @@ internal object EcoUpdate {
             }
             val target=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)?:error("No se pudo guardar en Descargas")
             published=target
+            check(p.edit().putString(pendingKey,target.toString()).commit()){"No se pudo registrar descarga"}
             (resolver.openOutputStream(target,"w")?:error("Destino inaccesible")).use{out->temp.inputStream().use{it.copyTo(out)}}
             job.ensureActive()
             check(resolver.update(target,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)==1)
+            check(p.edit().remove(pendingKey).putString(completeKey,target.toString()).commit()){"No se pudo registrar APK verificado"}
             published=null
-            return target
+            return@withLock target
         } finally {
             temp.delete()
-            published?.let{runCatching{context.contentResolver.delete(it,null,null)}}
+            published?.let{if(runCatching{context.contentResolver.delete(it,null,null)}.isSuccess)p.edit().remove(pendingKey).apply()}
         }
     }
     fun openDownloads(context:Context) {
@@ -162,7 +211,7 @@ private fun UpdateDownload(release:EcoUpdate.Release,onDone:()->Unit={}){
     var busy by remember(release){mutableStateOf(false)}
     var ready by remember(release){mutableStateOf(false)}
     var status by remember(release){mutableStateOf("")}
-    Button(enabled=!busy,onClick={
+    fun startDownload(){
         if(ready){try{EcoUpdate.openDownloads(context)}catch(_:Exception){status="Abre Archivos > Descargas."}}
         else if(Build.VERSION.SDK_INT<29){try{EcoUpdate.directBrowser(context,release);onDone()}catch(e:Exception){status=e.message.orEmpty()}}
         else{
@@ -179,9 +228,17 @@ private fun UpdateDownload(release:EcoUpdate.Release,onDone:()->Unit={}){
                 finally{busy=false}
             }
         }
-    }){Text(if(ready)"Abrir Descargas" else "Actualizar ECOOffice")}
+    }
+    LaunchedEffect(release){if(EcoUpdate.auto(context)&&Build.VERSION.SDK_INT>=29&&!ready&&!busy)startDownload()}
+    Button(enabled=!busy,onClick={startDownload()}){Text(if(ready)"Abrir Descargas" else "Actualizar ECOOffice")}
     if(busy) LinearProgressIndicator()
     if(status.isNotBlank()) Text(status)
+}
+@Composable private fun RowAutoUpdate(enabled:Boolean,onChange:(Boolean)->Unit){
+    androidx.compose.foundation.layout.Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+        Checkbox(checked=enabled,onCheckedChange=onChange)
+        Text("Descargar actualizaciones automáticamente")
+    }
 }
 @Composable
 internal fun EcoUpdatePanel() {
@@ -190,7 +247,10 @@ internal fun EcoUpdatePanel() {
     var release by remember { mutableStateOf<EcoUpdate.Release?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Consulta las versiones oficiales.") }
+    var automatic by remember{mutableStateOf(EcoUpdate.auto(context))}
     Text("ECOUpdate · Actualizaciones")
+    RowAutoUpdate(automatic){automatic=it;EcoUpdate.setAuto(context,it)}
+    LaunchedEffect(Unit){withContext(Dispatchers.IO){EcoUpdate.cleanup(context)}}
     Text("Versión instalada: "+EcoUpdate.installedLabel(context))
     OutlinedButton(enabled=!busy,onClick={
         busy=true;release=null
@@ -214,8 +274,8 @@ internal fun EcoUpdateOnOpen(document:Uri?){
     var candidate by remember{mutableStateOf<EcoUpdate.Release?>(null)}
     LaunchedEffect(document){
         try{
-            val r=withContext(Dispatchers.IO){EcoUpdate.latest()}
-            if(r.versionCode>EcoUpdate.installedVersion(context)&&!EcoUpdate.dismissed(context,r.versionCode))candidate=r
+            val r=withContext(Dispatchers.IO){EcoUpdate.cleanup(context);EcoUpdate.latest()}
+            if(r.versionCode>EcoUpdate.installedVersion(context)&&(EcoUpdate.auto(context)||!EcoUpdate.dismissed(context,r.versionCode)))candidate=r
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(_:Exception){}
     }
