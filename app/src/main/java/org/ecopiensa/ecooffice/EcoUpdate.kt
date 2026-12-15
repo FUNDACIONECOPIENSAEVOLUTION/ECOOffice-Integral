@@ -52,26 +52,26 @@ internal object EcoUpdate {
         val releases=read("https://api.github.com/repos/"+repo+"/releases?per_page=30") { input ->
             org.json.JSONArray(String(input.readNBytesCompat(2*1024*1024),Charsets.UTF_8))
         }
-        val json=(0 until releases.length()).map { releases.getJSONObject(it) }
+        val candidates=(0 until releases.length()).map { releases.getJSONObject(it) }
             .filter { !it.optBoolean("draft") && Regex("^android-v[0-9]+$").matches(it.optString("tag_name")) }
-            .maxByOrNull { it.optString("tag_name").substringAfter("android-v").toLongOrNull() ?: -1L }
-            ?: error("Todavía no hay una actualización publicada")
-        val assets=json.getJSONArray("assets")
-        for(i in 0 until assets.length()) {
-            val asset=assets.getJSONObject(i)
-            if(asset.optString("name")=="ECOOffice-Android.apk") {
+            .sortedByDescending { it.optString("tag_name").substringAfter("android-v").toLongOrNull() ?: -1L }
+        for(json in candidates){
+            val tag=json.optString("tag_name")
+            val code=tag.substringAfter("android-v").toLongOrNull()?:continue
+            val assets=json.optJSONArray("assets")?:continue
+            for(i in 0 until assets.length()){
+                val asset=assets.optJSONObject(i)?:continue
+                if(asset.optString("name")!="ECOOffice-Android.apk" || asset.optString("state")!="uploaded")continue
                 val digest=asset.optString("digest")
-                require(digest.matches(Regex("sha256:[0-9a-fA-F]{64}"))) { "La publicación no incluye SHA-256" }
-                val url=asset.getString("browser_download_url")
-                require(url.startsWith("https://github.com/"+repo+"/releases/download/"))
-                val tag=json.getString("tag_name")
-                val code=Regex("^android-v([0-9]+)$").matchEntire(tag)?.groupValues?.get(1)?.toLongOrNull() ?: error("Etiqueta de versión incompatible")
-                require(url=="https://github.com/"+repo+"/releases/download/"+tag+"/ECOOffice-Android.apk") {"URL de publicación incorrecta"}
+                val url=asset.optString("browser_download_url")
+                if(!digest.matches(Regex("sha256:[0-9a-fA-F]{64}")))continue
+                if(url!="https://github.com/"+repo+"/releases/download/"+tag+"/ECOOffice-Android.apk")continue
                 return Release(tag,url,digest.substringAfter(":"),code)
             }
         }
-        error("No hay APK oficial en la publicación estable")
+        error("No hay una publicación Android completa con APK y SHA-256")
     }
+
     private fun java.io.InputStream.readNBytesCompat(max:Int):ByteArray {
         val out=java.io.ByteArrayOutputStream()
         val buf=ByteArray(8192)
@@ -99,6 +99,7 @@ internal object EcoUpdate {
         try {
             val hash=MessageDigest.getInstance("SHA-256")
             var total=0L
+            var lastReport=0L
             read(release.url){input->
                 temp.outputStream().use{out->
                     val buffer=ByteArray(65536)
@@ -107,7 +108,7 @@ internal object EcoUpdate {
                         val n=input.read(buffer);if(n<0)break
                         total+=n;require(total<=250L*1024*1024){"APK demasiado grande"}
                         hash.update(buffer,0,n);out.write(buffer,0,n)
-                        onProgress(-total.toFloat()/1048576f)
+                        if(total-lastReport>=512*1024){lastReport=total;onProgress(-total.toFloat()/1048576f)}
                     }
                 }
             }
@@ -169,7 +170,7 @@ private fun UpdateDownload(release:EcoUpdate.Release,onDone:()->Unit={}){
             scope.launch{
                 try{
                     withContext(Dispatchers.IO){
-                        EcoUpdate.downloadVerified(context,release){mb->status="Descargando: "+String.format(java.util.Locale.ROOT,"%.1f",-mb)+" MB"}
+                        EcoUpdate.downloadVerified(context,release){mb->scope.launch(Dispatchers.Main.immediate){if(busy)status="Descargando: "+String.format(java.util.Locale.ROOT,"%.1f",-mb)+" MB"}}
                     }
                     ready=true;status="APK verificado y guardado en Descargas. Ábrelo y confirma la actualización en Android."
                     onDone()
