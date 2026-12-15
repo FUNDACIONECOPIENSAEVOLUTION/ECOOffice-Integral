@@ -95,16 +95,21 @@ class MainActivity : ComponentActivity() {
       var ink by remember { mutableStateOf(false) }
       if(ink) EcoInkDialog { ink=false }
       val openUri = chosen
+      EcoUpdateOnOpen(openUri)
+      val prefs=remember { getSharedPreferences("ecooffice_display",MODE_PRIVATE) }
+      var pageMode by remember { mutableStateOf(prefs.getString("pageMode","Claro") ?: "Claro") }
+      val pageDark=pageMode=="Oscuro" || (pageMode=="Sistema" && isSystemInDarkTheme())
       if(openUri != null) {
         androidx.activity.compose.BackHandler { chosen=null; displayName="Ningún documento seleccionado" }
         Column(Modifier.fillMaxSize().background(forest).systemBarsPadding()) {
           Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
             IconButton(onClick={chosen=null; displayName="Ningún documento seleccionado"}) { Icon(Icons.Default.ArrowBack,"Cerrar") }
             Text(displayName,modifier=Modifier.weight(1f),maxLines=1)
+            TextButton(onClick={pageMode=when(pageMode){"Claro"->"Oscuro";"Oscuro"->"Sistema";else->"Claro"};prefs.edit().putString("pageMode",pageMode).apply()}) { Text(pageMode) }
             TextButton(onClick={ink=true}) { Text("Firma") }
             IconButton(onClick={radial=true}) { Icon(Icons.Default.MoreVert,"Acciones") }
           }
-          Box(Modifier.weight(1f).fillMaxWidth()) { key(openUri) { DocumentPreview(openUri, displayName) } }
+          Box(Modifier.weight(1f).fillMaxWidth()) { key(openUri) { DocumentPreview(openUri, displayName,pageDark) } }
         }
       } else Column(Modifier.fillMaxSize().background(forest).systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -156,12 +161,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun DocumentPreview(uri: Uri, name: String) {
+private fun DocumentPreview(uri: Uri, name: String,pageDark:Boolean) {
     val resolver = LocalContext.current.contentResolver
     val lower = name.lowercase()
     val mime = remember(uri) { runCatching { resolver.getType(uri) }.getOrNull() }
     if (lower.endsWith(".pdf") || mime == "application/pdf") {
-        EcoPdfReader(uri)
+        EcoPdfReader(uri,pageDark)
         return
     }
     var zoom by remember(uri) { mutableStateOf(1f) }
@@ -179,10 +184,10 @@ private fun DocumentPreview(uri: Uri, name: String) {
             }.horizontalScroll(horizontal).verticalScroll(vertical)) {
                 Column(Modifier.width(viewportWidth * zoom).padding(12.dp)) {
                     when {
-                        lower.endsWith(".pptx") || mime == "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> EcoSlidesReader(uri,zoom,false)
-                        lower.endsWith(".odp") || mime == "application/vnd.oasis.opendocument.presentation" -> EcoSlidesReader(uri,zoom,true)
-                        lower.endsWith(".odt") || mime == "application/vnd.oasis.opendocument.text" -> EcoWordReader(uri, zoom, odt = true)
-                        lower.endsWith(".docx") || mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> EcoWordReader(uri, zoom)
+                        lower.endsWith(".pptx") || mime == "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> EcoSlidesReader(uri,zoom,false,pageDark)
+                        lower.endsWith(".odp") || mime == "application/vnd.oasis.opendocument.presentation" -> EcoSlidesReader(uri,zoom,true,pageDark)
+                        lower.endsWith(".odt") || mime == "application/vnd.oasis.opendocument.text" -> EcoWordReader(uri, zoom, odt = true,pageDark=pageDark)
+                        lower.endsWith(".docx") || mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> EcoWordReader(uri, zoom,pageDark=pageDark)
                         lower.endsWith(".csv") || mime == "text/csv" -> EcoCsvReader(uri, zoom)
                         lower.endsWith(".txt") || lower.endsWith(".md") || mime == "text/plain" -> {
                             var value by remember(uri) { mutableStateOf<String?>(null) }

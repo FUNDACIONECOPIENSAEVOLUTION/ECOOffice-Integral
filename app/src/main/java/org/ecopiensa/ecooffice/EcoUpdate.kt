@@ -47,10 +47,13 @@ internal object EcoUpdate {
         error("Demasiadas redirecciones")
     }
     fun latest():Release {
-        val json=read("https://api.github.com/repos/"+repo+"/releases/latest") { input ->
-            val bytes=input.readNBytesCompat(1024*1024)
-            JSONObject(String(bytes,Charsets.UTF_8))
+        val releases=read("https://api.github.com/repos/"+repo+"/releases?per_page=30") { input ->
+            org.json.JSONArray(String(input.readNBytesCompat(2*1024*1024),Charsets.UTF_8))
         }
+        val json=(0 until releases.length()).map { releases.getJSONObject(it) }
+            .filter { !it.optBoolean("draft") && Regex("^android-v[0-9]+$").matches(it.optString("tag_name")) }
+            .maxByOrNull { it.optString("tag_name").substringAfter("android-v").toLongOrNull() ?: -1L }
+            ?: error("Todavía no hay una actualización publicada")
         val assets=json.getJSONArray("assets")
         for(i in 0 until assets.length()) {
             val asset=assets.getJSONObject(i)
@@ -166,4 +169,54 @@ internal fun EcoUpdatePanel() {
     }
     if(busy) LinearProgressIndicator()
     if(status.isNotBlank()) Text(status)
+}
+
+@Composable
+internal fun EcoUpdateOnOpen(document: Uri?) {
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var candidate by remember { mutableStateOf<EcoUpdate.Release?>(null) }
+    var ignored by remember { mutableStateOf<Long?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var ready by remember { mutableStateOf<File?>(null) }
+    LaunchedEffect(document) {
+        if(!busy && candidate==null) {
+            try {
+                val r=withContext(Dispatchers.IO){EcoUpdate.latest()}
+                if(r.versionCode>EcoUpdate.installedVersion(context) && r.versionCode!=ignored) candidate=r
+            } catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception){ /* Offline access remains available. */ }
+        }
+    }
+    candidate?.let { r ->
+        AlertDialog(onDismissRequest={if(!busy){ignored=r.versionCode;candidate=null;ready?.delete();ready=null;status=""}},
+            title={Text("Actualización ECOOffice "+r.tag)},
+            text={Text(if(busy) "Descargando y verificando…" else status.ifBlank{"Nueva versión de desarrollo disponible. Puedes actualizar o continuar con tu documento."})},
+            confirmButton={TextButton(enabled=!busy,onClick={
+                fun install(file:File) {
+                    try {
+                        if(!context.packageManager.canRequestPackageInstalls()) {
+                            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+context.packageName)))
+                            status="Autoriza la instalación y pulsa Instalar nuevamente."
+                        } else {
+                            EcoUpdate.verify(context,file)
+                            val uri=FileProvider.getUriForFile(context,context.packageName+".updates",file)
+                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        }
+                    } catch(e:Exception){status=e.message ?: "Error de instalación"}
+                }
+                val file=ready
+                if(file!=null) install(file) else {
+                    busy=true
+                    scope.launch {
+                        try { val downloaded=withContext(Dispatchers.IO){EcoUpdate.download(context,r)}; ready=downloaded; status="APK verificado"; install(downloaded) }
+                        catch(e:kotlinx.coroutines.CancellationException){throw e}
+                        catch(e:Exception){status=e.message ?: "Error de descarga"}
+                        finally {busy=false}
+                    }
+                }
+            }){Text(if(ready==null)"Actualizar" else "Instalar")}},
+            dismissButton={TextButton(enabled=!busy,onClick={ignored=r.versionCode;candidate=null;ready?.delete();ready=null;status=""}){Text("Ahora no")}})
+    }
 }

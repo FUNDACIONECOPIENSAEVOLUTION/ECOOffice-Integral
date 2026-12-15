@@ -65,7 +65,7 @@ internal fun readDocxText(input: java.io.InputStream): String {
 }
 
 @Composable
-internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false) {
+internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,pageDark:Boolean=false) {
     val resolver = LocalContext.current.contentResolver
     var value by remember(uri) { mutableStateOf<List<String>?>(null) }
     var failure by remember(uri) { mutableStateOf<String?>(null) }
@@ -84,12 +84,12 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false) {
     else if (value == null) CircularProgressIndicator()
     else Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
         value!!.forEachIndexed { index, page ->
-            BoxWithConstraints(Modifier.fillMaxWidth().background(Color.White)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().background((if(pageDark) Color(0xFF303134) else Color.White))) {
                 val pageWidth=maxWidth
                 Column(Modifier.fillMaxWidth().heightIn(min=pageWidth*1.414f).padding(horizontal=pageWidth*0.09f,vertical=pageWidth*0.08f)) {
-                    SelectionContainer { Text(page.ifBlank { " " },color=Color.Black,fontSize=(12f*zoom).sp,lineHeight=(17f*zoom).sp) }
+                    SelectionContainer { Text(page.ifBlank { " " },color=(if(pageDark) Color(0xFFE8EAED) else Color.Black),fontSize=(12f*zoom).sp,lineHeight=(17f*zoom).sp) }
                     Spacer(Modifier.height(12.dp))
-                    Text("Página ${index+1}",color=Color.DarkGray,fontSize=(10f*zoom).sp,modifier=Modifier.align(Alignment.CenterHorizontally))
+                    Text("Página ${index+1}",color=(if(pageDark) Color.LightGray else Color.DarkGray),fontSize=(10f*zoom).sp,modifier=Modifier.align(Alignment.CenterHorizontally))
                 }
             }
         }

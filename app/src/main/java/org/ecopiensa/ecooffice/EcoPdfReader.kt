@@ -25,7 +25,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 @Composable
-internal fun EcoPdfReader(uri: Uri) {
+internal fun EcoPdfReader(uri: Uri,pageDark:Boolean=false) {
     val context = LocalContext.current
     val resolver = context.contentResolver
     val scope = rememberCoroutineScope()
@@ -139,7 +139,7 @@ internal fun EcoPdfReader(uri: Uri) {
                             catch(e:Exception) { failure=e.message ?: "Error de página" }
                         }
                         val bitmap=image
-                        if(bitmap!=null) Image(bitmap.asImageBitmap(),"Página ${index+1}",Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat()/bitmap.height))
+                        if(bitmap!=null) Image(bitmap.asImageBitmap(),"Página ${index+1}",Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat()/bitmap.height),colorFilter=if(pageDark) androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(floatArrayOf(-1f,0f,0f,0f,255f,0f,-1f,0f,0f,255f,0f,0f,-1f,0f,255f,0f,0f,0f,1f,0f))) else null)
                         else Box(Modifier.fillMaxWidth().aspectRatio(0.707f).background(Color.White),contentAlignment=Alignment.Center) {
                             if(failure!=null) Text(failure!!,color=Color.Black) else CircularProgressIndicator()
                         }

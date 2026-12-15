@@ -1,0 +1,3 @@
+# V14
+
+Automatic signed alpha prerelease on main push after CI, when installed certificate variable is configured. Stable release still requires manual approval. Updater checks release list, prompts on opening app/document, validates SHA-256 and same installed certificate. Offline access is not blocked. V12/V13 updater only sees stable releases; first V14 installation must use direct APK link. Android may require installation permission; document reopening after package replacement is not guaranteed. Page theme Claro/Oscuro/Sistema persisted; PDF dark view inverts rendered colors, does not alter saved file. Word layout and slides remain approximate. Physical acceptance pending.

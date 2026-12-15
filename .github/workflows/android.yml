@@ -64,16 +64,16 @@ jobs:
           if-no-files-found: error
 
       - name: Build unsigned release APK
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_signed && inputs.release_checks_confirmed && github.ref == 'refs/heads/main' }}
+        if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && vars.ECOOFFICE_INSTALLED_CERT_SHA256 != '') || (github.event_name == 'workflow_dispatch' && inputs.publish_signed && inputs.release_checks_confirmed)) }}
         run: /tmp/gradle-8.9/bin/gradle --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_signed && inputs.release_checks_confirmed && github.ref == 'refs/heads/main' }}
+        if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && vars.ECOOFFICE_INSTALLED_CERT_SHA256 != '') || (github.event_name == 'workflow_dispatch' && inputs.publish_signed && inputs.release_checks_confirmed)) }}
         with:
           name: ecooffice-unsigned-release
           path: app/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
   publish:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_signed && inputs.release_checks_confirmed && github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && vars.ECOOFFICE_INSTALLED_CERT_SHA256 != '') || (github.event_name == 'workflow_dispatch' && inputs.publish_signed && inputs.release_checks_confirmed)) }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -94,6 +94,7 @@ jobs:
           KEY_PASS: ${{ secrets.ECOOFFICE_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ECOOFFICE_KEY_ALIAS }}
           EXPECTED_CERT: ${{ vars.ECOOFFICE_INSTALLED_CERT_SHA256 }}
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -121,11 +122,15 @@ jobs:
           badging="$("$bt/aapt" dump badging dist/ECOOffice-Android.apk)"
           code="$(printf '%s\n' "$badging" | sed -n "s/^package: name='org.ecopiensa.ecooffice' versionCode='\([0-9]*\)'.*/\1/p")"
           [[ "$code" =~ ^[0-9]+$ ]]
+          if [[ "$EVENT_NAME" == push ]]; then
+            [[ "$badging" =~ versionName=\'[^\']*-alpha\' ]] || { echo "Automatic publication is limited to alpha builds"; exit 1; }
+          fi
           echo "RELEASE_TAG=android-v$code" >> "$GITHUB_ENV"
           (cd dist && sha256sum ECOOffice-Android.apk > SHA256SUMS.txt)
       - name: Publish verified APK without replacing previous releases
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -138,4 +143,8 @@ jobs:
           elif [[ -n "$latest" ]]; then
             echo "Unexpected current release tag"; exit 1
           fi
-          gh release create "$RELEASE_TAG" dist/ECOOffice-Android.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "ECOOffice Android $RELEASE_TAG" --notes "Verified signed APK; source commit $GITHUB_SHA. See repository documentation for limitations." --latest
+          if [[ "$EVENT_NAME" == push ]]; then
+            gh release create "$RELEASE_TAG" dist/ECOOffice-Android.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "ECOOffice Android $RELEASE_TAG (alpha)" --notes "Development preview; automated checks passed, physical acceptance pending. Source $GITHUB_SHA." --prerelease
+          else
+            gh release create "$RELEASE_TAG" dist/ECOOffice-Android.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "ECOOffice Android $RELEASE_TAG" --notes "Verified signed APK; source commit $GITHUB_SHA. See repository documentation for limitations." --latest
+          fi

@@ -67,7 +67,7 @@ internal fun readSlides(input: InputStream, odp:Boolean): List<String> {
     require(result.isNotEmpty()) { "No se encontraron diapositivas" }
     return result.values.toList()
 }
-@Composable internal fun EcoSlidesReader(uri:Uri,zoom:Float,odp:Boolean) {
+@Composable internal fun EcoSlidesReader(uri:Uri,zoom:Float,odp:Boolean,pageDark:Boolean=false) {
     val resolver=LocalContext.current.contentResolver
     var slides by remember(uri){mutableStateOf<List<String>?>(null)}
     var error by remember(uri){mutableStateOf<String?>(null)}
@@ -81,10 +81,10 @@ internal fun readSlides(input: InputStream, odp:Boolean): List<String> {
     if(error!=null) Text(error!!) else if(slides==null) CircularProgressIndicator()
     else Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
         slides!!.forEachIndexed { i,s ->
-            BoxWithConstraints(Modifier.fillMaxWidth().background(Color.White)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().background((if(pageDark) Color(0xFF303134) else Color.White))) {
                 Column(Modifier.fillMaxWidth().heightIn(min=maxWidth*0.5625f).padding(16.dp)) {
-                    Text("Diapositiva ${i+1}",color=Color.DarkGray,fontSize=(12f*zoom).sp)
-                    SelectionContainer { Text(s.ifBlank{"Sin texto"},color=Color.Black,fontSize=(16f*zoom).sp) }
+                    Text("Diapositiva ${i+1}",color=(if(pageDark) Color.LightGray else Color.DarkGray),fontSize=(12f*zoom).sp)
+                    SelectionContainer { Text(s.ifBlank{"Sin texto"},color=(if(pageDark) Color(0xFFE8EAED) else Color.Black),fontSize=(16f*zoom).sp) }
                 }
             }
         }
