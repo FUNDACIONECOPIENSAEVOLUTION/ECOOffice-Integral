@@ -29,6 +29,11 @@ import kotlinx.coroutines.withContext
     var busy by remember {mutableStateOf(false)}
     var status by remember {mutableStateOf("")}
     val pages=remember{mutableStateListOf<Bitmap>()}
+    var crop by remember{mutableStateOf(false)}
+    var left by remember{mutableStateOf(0f)}
+    var right by remember{mutableStateOf(0f)}
+    var top by remember{mutableStateOf(0f)}
+    var bottom by remember{mutableStateOf(0f)}
     var language by remember{mutableStateOf("spa+eng")}
     var recognized by remember{mutableStateOf<String?>(null)}
     val pdfSave=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){target->
@@ -104,8 +109,8 @@ import kotlinx.coroutines.withContext
         }
     }
     fun process(binary:Boolean){
-        val bitmap=original?:return
-        busy=true;status=""
+        val bitmap=preview?:return
+        busy=true;status="";recognized=null
         scope.launch{
             try{
                 preview=withContext(Dispatchers.Default){
@@ -120,6 +125,23 @@ import kotlinx.coroutines.withContext
             finally{busy=false}
         }
     }
+    if(crop && preview!=null){
+        val bitmap=preview!!
+        val rect=scanCrop(bitmap.width,bitmap.height,left,top,right,bottom)
+        AlertDialog(onDismissRequest={crop=false},title={Text("Recortar documento")},text={
+            Column(Modifier.heightIn(max=460.dp).verticalScroll(rememberScrollState())){
+                val sample=remember(bitmap,rect){Bitmap.createBitmap(bitmap,rect.x,rect.y,rect.width,rect.height)}
+                Image(sample.asImageBitmap(),"Vista del recorte",Modifier.fillMaxWidth().heightIn(max=180.dp))
+                Text("Izquierda");Slider(value=left,onValueChange={left=it},valueRange=0f..0.4f)
+                Text("Derecha");Slider(value=right,onValueChange={right=it},valueRange=0f..0.4f)
+                Text("Superior");Slider(value=top,onValueChange={top=it},valueRange=0f..0.4f)
+                Text("Inferior");Slider(value=bottom,onValueChange={bottom=it},valueRange=0f..0.4f)
+            }
+        },confirmButton={TextButton(onClick={
+            preview=Bitmap.createBitmap(bitmap,rect.x,rect.y,rect.width,rect.height)
+            recognized=null;crop=false
+        }){Text("Aplicar recorte")}},dismissButton={TextButton(onClick={crop=false}){Text("Cancelar")}})
+    }
     AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("EcoScanner · OCR local")},text={
         Column(Modifier.heightIn(max=460.dp).verticalScroll(rememberScrollState())){
             Text("Procesamiento Rust y OCR Tesseract sin enviar documentos a Internet.")
@@ -129,9 +151,10 @@ import kotlinx.coroutines.withContext
             if(original!=null){
                 OutlinedButton(enabled=!busy,onClick={process(false)}){Text("Grises y contraste")}
                 OutlinedButton(enabled=!busy,onClick={process(true)}){Text("Blanco y negro")}
-                TextButton(enabled=!busy,onClick={preview=original}){Text("Restaurar original")}
+                TextButton(enabled=!busy,onClick={preview=original;recognized=null}){Text("Restaurar original")}
             }
             preview?.let{bitmap->
+                OutlinedButton(enabled=!busy,onClick={crop=true;left=0f;right=0f;top=0f;bottom=0f}){Text("Recortar bordes")}
                 OutlinedButton(enabled=!busy,onClick={
                     val matrix=android.graphics.Matrix().apply{postRotate(90f)}
                     val rotated=Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,matrix,true)
