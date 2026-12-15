@@ -175,6 +175,7 @@ private fun DocumentPreview(uri: Uri, name: String) {
             }.horizontalScroll(horizontal).verticalScroll(vertical)) {
                 Column(Modifier.width(viewportWidth * zoom).padding(12.dp)) {
                     when {
+                        lower.endsWith(".odt") || mime == "application/vnd.oasis.opendocument.text" -> EcoWordReader(uri, zoom, odt = true)
                         lower.endsWith(".docx") || mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> EcoWordReader(uri, zoom)
                         lower.endsWith(".csv") || mime == "text/csv" -> EcoCsvReader(uri, zoom)
                         lower.endsWith(".txt") || lower.endsWith(".md") || mime == "text/plain" -> {

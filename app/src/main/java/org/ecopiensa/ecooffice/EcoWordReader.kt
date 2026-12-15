@@ -59,7 +59,7 @@ internal fun readDocxText(input: java.io.InputStream): String {
 }
 
 @Composable
-internal fun EcoWordReader(uri: Uri, zoom: Float = 1f) {
+internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false) {
     val resolver = LocalContext.current.contentResolver
     var value by remember(uri) { mutableStateOf<String?>(null) }
     var failure by remember(uri) { mutableStateOf<String?>(null) }
@@ -67,12 +67,12 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f) {
         try {
             value = withContext(Dispatchers.IO) {
                 val input = resolver.openInputStream(uri) ?: throw IllegalStateException("Sin acceso al documento")
-                input.use { readDocxText(it) }
+                input.use { if (odt) readOdtText(it) else readDocxText(it) }
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { failure = e.message ?: "Error de lectura" }
     }
-    Text("EcoWord · Vista de texto DOCX")
+    Text(if (odt) "EcoWord · Vista de texto ODT" else "EcoWord · Vista de texto DOCX")
     Text("Solo lectura. No reproduce el diseño, imágenes ni formato original.")
     if (failure != null) Text("No se pudo abrir: " + failure)
     else if (value == null) CircularProgressIndicator()
