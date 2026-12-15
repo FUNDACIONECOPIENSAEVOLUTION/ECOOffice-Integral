@@ -90,6 +90,8 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
             }
         }
     }
+    var structure by remember(uri){mutableStateOf<WordStructure?>(null)}
+    var layoutError by remember(uri){mutableStateOf<String?>(null)}
     var value by remember(uri) { mutableStateOf<List<String>?>(null) }
     var failure by remember(uri) { mutableStateOf<String?>(null) }
     LaunchedEffect(uri) {
@@ -103,8 +105,10 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { failure = e.message ?: "Error de lectura" }
     }
-    Text(if (odt) "EcoWord · Vista de texto ODT" else "EcoWord · Vista de texto DOCX")
-    Text("Vista paginada aproximada A4 · solo texto. No reproduce el formato original.")
+    LaunchedEffect(uri,odt) { if(!odt) try { structure=withContext(Dispatchers.IO){(resolver.openInputStream(uri) ?: error("Sin acceso")).use{readWordStructure(it)}} } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){layoutError=e.message ?: "Formato no disponible"} }
+    Text(if (odt) "EcoWord · Vista de texto ODT" else "EcoWord · Vista estructurada DOCX")
+    Text(if(!odt && structure!=null) "Vista estructurada preliminar: imágenes y estilos básicos. No equivale a impresión fiel." else "Vista de texto de respaldo, paginación aproximada.")
+    if(layoutError!=null) Text("Vista estructurada no disponible: "+layoutError)
     if(originalText!=null) OutlinedButton(onClick={if(draft==null)draft=originalText;editing=true}) {Text("Editar texto y guardar copia DOCX")}
     if(status.isNotBlank()) Text(status)
     if(editing) AlertDialog(onDismissRequest={if(!saving) editing=false},title={Text("Editar copia de texto")},text={Column {
@@ -112,7 +116,8 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
         OutlinedTextField(value=draft.orEmpty(),onValueChange={draft=it.take(500000)},modifier=Modifier.fillMaxWidth().height(250.dp),enabled=!saving)
         if(saving) LinearProgressIndicator()
     }},confirmButton={TextButton(enabled=!saving,onClick={save.launch("ECOOffice-editado.docx")}){Text("Guardar DOCX")}},dismissButton={TextButton(enabled=!saving,onClick={editing=false}){Text("Volver")}})
-    if (failure != null) Text("No se pudo abrir: " + failure)
+    if(!odt && structure!=null) WordStructureView(structure!!,zoom,pageDark)
+    else if (failure != null) Text("No se pudo abrir: " + failure)
     else if (value == null) CircularProgressIndicator()
     else Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
         value!!.forEachIndexed { index, page ->
