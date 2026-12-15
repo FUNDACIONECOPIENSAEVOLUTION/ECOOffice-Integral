@@ -132,3 +132,52 @@ mod placement_tests {
     #[test] fn tall_image(){let b=image_placement(600.,800.,0.1,0.,0.,0.9).unwrap();assert!(b[3]<=721. && b[1]+b[3]<=800.001);}
     #[test] fn invalid(){assert!(image_placement(600.,800.,0.,0.,0.,0.5).is_none());assert!(image_placement(600.,800.,2.,f32::NAN,0.,0.5).is_none());}
 }
+
+pub fn scan_grayscale(pixels:&[i32],width:usize,height:usize,binary:bool)->Option<Vec<i32>> {
+    let n=width.checked_mul(height)?;
+    if n==0 || n>4_000_000 || pixels.len()!=n {return None;}
+    let gray:Vec<u8>=pixels.iter().map(|&p|{
+        let p=p as u32;
+        let a=(p>>24)&255; let r=(p>>16)&255;let g=(p>>8)&255;let b=p&255;
+        let l=(77*r+150*g+29*b+128)>>8;
+        ((l*a+255*(255-a)+127)/255) as u8
+    }).collect();
+    let mut hist=[0u64;256];
+    for &v in &gray{hist[v as usize]+=1;}
+    let clip=(n as u64/100).max(1);
+    let mut acc=0;let mut lo=0usize;let mut hi=255usize;
+    for (i,&v) in hist.iter().enumerate(){acc+=v;if acc>=clip{lo=i;break;}}
+    acc=0;
+    for (i,&v) in hist.iter().enumerate().rev(){acc+=v;if acc>=clip{hi=i;break;}}
+    let mut mapped=gray;
+    if hi>lo+15{for v in &mut mapped{*v=((*v as usize).saturating_sub(lo).min(hi-lo)*255/(hi-lo)) as u8;}}
+    let threshold=if binary{
+        let sum:u64=mapped.iter().map(|&v|v as u64).sum();
+        (sum/n as u64).clamp(80,200) as u8
+    }else{0};
+    Some(mapped.into_iter().map(|v|{
+        let g=if binary{if v<threshold{0}else{255}}else{v} as u32;
+        (0xff000000|g<<16|g<<8|g) as i32
+    }).collect())
+}
+#[no_mangle]
+pub extern "system" fn Java_org_ecopiensa_ecooffice_NativeCore_scanPixels<'local>(
+    env:JNIEnv<'local>,_this:jni::objects::JObject<'local>,pixels:jni::objects::JIntArray<'local>,width:i32,height:i32,binary:jni::sys::jboolean
+)->jni::sys::jintArray{
+    if width<=0||height<=0{return std::ptr::null_mut();}
+    let n=match (width as usize).checked_mul(height as usize){Some(n) if n<=4_000_000=>n,_=>return std::ptr::null_mut()};
+    if env.get_array_length(&pixels).ok()!=Some(n as i32){return std::ptr::null_mut();}
+    let mut src=vec![0i32;n];
+    if env.get_int_array_region(&pixels,0,&mut src).is_err(){return std::ptr::null_mut();}
+    let output=match scan_grayscale(&src,width as usize,height as usize,binary!=0){Some(v)=>v,None=>return std::ptr::null_mut()};
+    let arr=match env.new_int_array(n as i32){Ok(v)=>v,Err(_)=>return std::ptr::null_mut()};
+    if env.set_int_array_region(&arr,0,&output).is_err(){return std::ptr::null_mut();}
+    arr.into_raw()
+}
+#[cfg(test)]
+mod scan_tests{
+ use super::*;
+ #[test] fn contrast_and_alpha(){let p=scan_grayscale(&[0x00000000,0xff222222u32 as i32,0xffddddddu32 as i32],3,1,false).unwrap();assert_eq!(p[0],-1);assert_eq!(p[1],0xff000000u32 as i32);}
+ #[test] fn binary(){let p=scan_grayscale(&[0xff000000u32 as i32,-1],2,1,true).unwrap();assert_eq!(p,vec![0xff000000u32 as i32,-1]);}
+ #[test] fn invalid(){assert!(scan_grayscale(&[],1,1,false).is_none());assert!(scan_grayscale(&[],usize::MAX,2,false).is_none());}
+}

@@ -93,6 +93,8 @@ class MainActivity : ComponentActivity() {
       var radial by remember { mutableStateOf(false) }
       var dialog by remember { mutableStateOf("") }
       var ink by remember { mutableStateOf(false) }
+      var scanner by remember { mutableStateOf(false) }
+      if(scanner) EcoScanDialog {scanner=false}
       if(ink) EcoInkDialog { ink=false }
       val openUri = chosen
       EcoUpdateOnOpen(openUri)
@@ -133,7 +135,7 @@ class MainActivity : ComponentActivity() {
         Text("Herramientas",fontWeight=FontWeight.SemiBold,fontSize=19.sp)
         listOf("Documentos Word / ODT","Hojas Excel / CSV","Presentaciones","PDF","Escáner y OCR").forEach { title ->
           Row(Modifier.fillMaxWidth().background(panel,RoundedCornerShape(14.dp)).clickable {
-             if(title.startsWith("Escáner")) dialog="OCR pendiente: por ahora puedes importar una imagen desde el selector de archivos."
+             if(title.startsWith("Escáner")) scanner=true
              else if(title.startsWith("Conversión")) dialog="La conversión aún no está implementada en esta versión."
              else opener.launch(arrayOf("*/*"))
           }.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {

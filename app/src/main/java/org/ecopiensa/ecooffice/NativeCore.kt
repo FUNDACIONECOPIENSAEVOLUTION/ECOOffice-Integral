@@ -4,6 +4,7 @@ object NativeCore {
     private var loaded = false
     init { loaded = runCatching { System.loadLibrary("ecooffice_core") }.isSuccess }
     external fun classify(filename: String): String
+    external fun scanPixels(pixels:IntArray,width:Int,height:Int,binary:Boolean):IntArray?
     external fun imagePlacement(pw:Float,ph:Float,aspect:Float,x:Float,y:Float,width:Float):FloatArray?
     external fun paginateText(text: String): Array<String>?
     fun paginateSafe(text: String): List<String> = if (loaded) runCatching { paginateText(text)?.toList() ?: listOf(text) }.getOrDefault(listOf(text)) else listOf(text)
