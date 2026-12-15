@@ -92,6 +92,8 @@ class MainActivity : ComponentActivity() {
     MaterialTheme(colorScheme=darkColorScheme(primary=green,background=forest,surface=panel,onBackground=white,onSurface=white)) {
       var radial by remember { mutableStateOf(false) }
       var dialog by remember { mutableStateOf("") }
+      var ink by remember { mutableStateOf(false) }
+      if(ink) EcoInkDialog { ink=false }
       val openUri = chosen
       if(openUri != null) {
         androidx.activity.compose.BackHandler { chosen=null; displayName="Ningún documento seleccionado" }
@@ -99,6 +101,7 @@ class MainActivity : ComponentActivity() {
           Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
             IconButton(onClick={chosen=null; displayName="Ningún documento seleccionado"}) { Icon(Icons.Default.ArrowBack,"Cerrar") }
             Text(displayName,modifier=Modifier.weight(1f),maxLines=1)
+            TextButton(onClick={ink=true}) { Text("Firma") }
             IconButton(onClick={radial=true}) { Icon(Icons.Default.MoreVert,"Acciones") }
           }
           Box(Modifier.weight(1f).fillMaxWidth()) { key(openUri) { DocumentPreview(openUri, displayName) } }
@@ -119,6 +122,7 @@ class MainActivity : ComponentActivity() {
           }
         }
         if(chosen == null) {
+        OutlinedButton(onClick={ink=true}) { Text("EcoInk · Crear firma") }
         EcoUpdatePanel()
         EcoConvertPanel()
         Text("Herramientas",fontWeight=FontWeight.SemiBold,fontSize=19.sp)
