@@ -3,6 +3,9 @@ package org.ecopiensa.ecooffice
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -56,8 +59,25 @@ import kotlinx.coroutines.withContext
             }
         }
     }
-    val camera=rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()){bitmap->
-        if(bitmap!=null){source=null;original=bitmap;preview=bitmap;recognized=null;status="Fotografía de cámara (resolución de vista previa)"}
+    var capturePath by rememberSaveable{mutableStateOf<String?>(null)}
+    val camera=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()){ok->
+        val file=capturePath?.let{File(it)}
+        capturePath=null
+        if(file!=null){
+            if(!ok){file.delete();status="Captura cancelada"}
+            else{
+                busy=true
+                scope.launch{
+                    try{
+                        val bitmap=withContext(Dispatchers.IO){EcoCapture.decode(file)}
+                        source=null;original=bitmap;preview=bitmap;recognized=null
+                        status="Captura: "+bitmap.width+" × "+bitmap.height+" píxeles procesados"
+                    }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                    catch(e:Exception){status=e.message?:"Error de captura"}
+                    finally{file.delete();busy=false}
+                }
+            }
+        }
     }
     val textSave=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){target->
         if(target!=null && recognized!=null){
@@ -150,7 +170,13 @@ import kotlinx.coroutines.withContext
     AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("EcoScanner · OCR local")},text={
         Column(Modifier.heightIn(max=460.dp).verticalScroll(rememberScrollState())){
             Text("Procesamiento Rust y OCR Tesseract sin enviar documentos a Internet.")
-            OutlinedButton(enabled=!busy,onClick={try{camera.launch(null)}catch(e:Exception){status=e.message?:"Cámara no disponible"}}){Text("Tomar fotografía")}
+            OutlinedButton(enabled=!busy,onClick={try{
+                val dir=File(context.cacheDir,"scan-capture").apply{mkdirs()}
+                dir.listFiles()?.filter{it.isFile&&System.currentTimeMillis()-it.lastModified()>86400000L}?.forEach{it.delete()}
+                val file=File.createTempFile("capture-", ".jpg",dir)
+                capturePath=file.absolutePath
+                camera.launch(FileProvider.getUriForFile(context,context.packageName+".scan",file))
+            }catch(e:Exception){capturePath?.let{File(it).delete()};capturePath=null;status=e.message?:"Cámara no disponible"}}){Text("Tomar fotografía")}
             OutlinedButton(enabled=!busy,onClick={pick.launch(arrayOf("image/*"))}){Text("Importar fotografía")}
             preview?.let{Image(it.asImageBitmap(),"Vista previa del documento",Modifier.fillMaxWidth().heightIn(max=240.dp))}
             if(original!=null){

@@ -1,0 +1,2 @@
+# V32 camera capture
+Uses Android TakePicture and a non-exported FileProvider scoped exclusively to the scan-capture cache directory. No CAMERA, storage or package installation permission added. Full camera output is decoded with a four-megapixel processing limit and EXIF orientation correction; temporary files removed on completion/cancel. Multipage snapshot limit remains 1200 px. Physical verification and perspective correction pending.
