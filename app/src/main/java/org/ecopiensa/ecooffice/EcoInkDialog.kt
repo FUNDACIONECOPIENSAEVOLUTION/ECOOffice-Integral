@@ -44,7 +44,15 @@ private fun renderInk(snapshot:List<InkStroke>,aspect:Float):Bitmap {
                                 }
                                 val p=s.points
                                 if(p.size==1) c.drawCircle(p[0].x*w,p[0].y*h,paint.strokeWidth/2,paint)
-                                else p.zipWithNext().forEach { (a,z) -> c.drawLine(a.x*w,a.y*h,z.x*w,z.y*h,paint) }
+                                else {
+                                    val path=android.graphics.Path().apply {
+                                        moveTo(p.first().x*w,p.first().y*h)
+                                        for(i in 1 until p.size){val a=p[i-1];val z=p[i];quadTo(a.x*w,a.y*h,(a.x+z.x)*w/2,(a.y+z.y)*h/2)}
+                                        lineTo(p.last().x*w,p.last().y*h)
+                                    }
+                                    paint.style=Paint.Style.STROKE
+                                    c.drawPath(path,paint)
+                                }
                             }
                             return bitmap
                         } catch(e:Exception) {bitmap.recycle();throw e}
@@ -89,7 +97,7 @@ internal fun EcoInkDialog(onInsert: ((Bitmap) -> Unit)? = null, onClose: () -> U
         title={ Text("EcoInk · Firma y dibujo") },
         text={
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Text(if(onInsert!=null) "Dibuja con el dedo y pulsa Colocar en PDF." else "Dibuja con el dedo y guarda una imagen transparente.")
+                Text(if(onInsert!=null) "Dibuja con el dedo y pulsa Colocar en documento." else "Dibuja con el dedo y guarda una imagen transparente.")
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     listOf("Azul" to Color(0xFF173D90),"Negro" to Color.Black,"Rojo" to Color(0xFFB91C1C)).forEach { (name,c) ->
                         TextButton(enabled=!busy,onClick={color=c}) { Text(if(color==c) "$name ✓" else name) }
@@ -124,7 +132,15 @@ internal fun EcoInkDialog(onInsert: ((Bitmap) -> Unit)? = null, onClose: () -> U
                     fun render(s:InkStroke) {
                         fun pos(p:Offset)=Offset(p.x*size.width,p.y*size.height)
                         if(s.points.size==1) drawCircle(s.color,s.width*size.width/2,pos(s.points[0]))
-                        else s.points.zipWithNext().forEach { (a,b) -> drawLine(s.color,pos(a),pos(b),s.width*size.width,StrokeCap.Round) }
+                        else {
+                            val p=s.points
+                            val path=androidx.compose.ui.graphics.Path().apply {
+                                val first=pos(p.first());moveTo(first.x,first.y)
+                                for(i in 1 until p.size){val a=pos(p[i-1]);val z=pos(p[i]);quadraticTo(a.x,a.y,(a.x+z.x)/2,(a.y+z.y)/2)}
+                                val last=pos(p.last());lineTo(last.x,last.y)
+                            }
+                            drawPath(path,s.color,style=androidx.compose.ui.graphics.drawscope.Stroke(width=s.width*size.width,cap=StrokeCap.Round,join=androidx.compose.ui.graphics.StrokeJoin.Round))
+                        }
                     }
                     strokes.forEach { render(it) }
                     if(active.isNotEmpty()) render(InkStroke(active.toList(),color,width))
@@ -138,7 +154,7 @@ internal fun EcoInkDialog(onInsert: ((Bitmap) -> Unit)? = null, onClose: () -> U
                 if(status.isNotBlank()) Text(status)
             }
         },
-        confirmButton={TextButton(enabled=!busy && strokes.isNotEmpty(),onClick={if(onInsert==null) save.launch("ECOOffice-firma.png") else { val snapshot=strokes.toList(); val aspect=ratio; busy=true; scope.launch { try { val bitmap=withContext(Dispatchers.Default){renderInk(snapshot,aspect)}; onInsert(bitmap); onClose() } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){status=e.message ?: "Error de firma"} finally{busy=false} } }}) {Text(if(onInsert==null) "Guardar PNG" else "Colocar en PDF")}},
+        confirmButton={TextButton(enabled=!busy && strokes.isNotEmpty(),onClick={if(onInsert==null) save.launch("ECOOffice-firma.png") else { val snapshot=strokes.toList(); val aspect=ratio; busy=true; scope.launch { try { val bitmap=withContext(Dispatchers.Default){renderInk(snapshot,aspect)}; onInsert(bitmap); onClose() } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){status=e.message ?: "Error de firma"} finally{busy=false} } }}) {Text(if(onInsert==null) "Guardar PNG" else "Colocar en documento")}},
         dismissButton={TextButton(enabled=!busy,onClick=onClose) {Text("Cerrar")}}
     )
 }

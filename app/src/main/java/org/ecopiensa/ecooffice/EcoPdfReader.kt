@@ -161,20 +161,7 @@ internal fun EcoPdfReader(uri: Uri,pageDark:Boolean=false) {
                 if(page!=null && signature!=null) {
                     BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(page.width.toFloat()/page.height)) {
                         Image(page.asImageBitmap(),"Página de destino",Modifier.fillMaxSize())
-                        val b=NativeCore.imagePlacement(page.width.toFloat(),page.height.toFloat(),signature.width.toFloat()/signature.height,stampX,stampY,stampWidth)
-                        if(b!=null) {
-                            val sw=maxWidth*(b[2]/page.width); val sh=maxHeight*(b[3]/page.height)
-                            Image(signature.asImageBitmap(),"Firma manuscrita",Modifier.offset(x=maxWidth*(b[0]/page.width),y=maxHeight*(1f-(b[1]+b[3])/page.height)).size(sw,sh)
-                                .pointerInput(page,signature,stampWidth){
-                                    detectDragGestures { change,delta->
-                                        change.consume()
-                                        val freeX=(page.width-b[2]).coerceAtLeast(1f)
-                                        val freeY=(page.height-b[3]).coerceAtLeast(1f)
-                                        stampX=(stampX+delta.x/size.width.coerceAtLeast(1)*b[2]/freeX).coerceIn(0f,1f)
-                                        stampY=(stampY+delta.y/size.height.coerceAtLeast(1)*b[3]/freeY).coerceIn(0f,1f)
-                                    }
-                                })
-                        }
+                        SignatureOverlay(signature,page.width.toFloat()/page.height,stampX,stampY,stampWidth,{x,y->stampX=x;stampY=y},{stampWidth=it})
                     }
                 }
                 Text("Selecciona la posición y tamaño. Se guarda una copia; el original permanece intacto.")

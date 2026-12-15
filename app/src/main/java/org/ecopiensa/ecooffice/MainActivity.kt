@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
             IconButton(onClick={chosen=null; displayName="Ningún documento seleccionado"}) { Icon(Icons.Default.ArrowBack,"Cerrar") }
             Text(displayName,modifier=Modifier.weight(1f),maxLines=1)
             TextButton(onClick={pageMode=when(pageMode){"Claro"->"Oscuro";"Oscuro"->"Sistema";else->"Claro"};prefs.edit().putString("pageMode",pageMode).apply()}) { Text(pageMode) }
-            if(!displayName.endsWith(".pdf",true) && contentResolver.getType(openUri)!="application/pdf") TextButton(onClick={ink=true}) { Text("Firma PNG") }
+            if(!displayName.endsWith(".pdf",true) && !displayName.endsWith(".docx",true) && runCatching{contentResolver.getType(openUri)}.getOrNull() !in setOf("application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document")) TextButton(onClick={ink=true}) { Text("Firma PNG") }
             IconButton(onClick={radial=true}) { Icon(Icons.Default.MoreVert,"Acciones") }
           }
           Box(Modifier.weight(1f).fillMaxWidth()) { key(openUri) { DocumentPreview(openUri, displayName,pageDark) } }

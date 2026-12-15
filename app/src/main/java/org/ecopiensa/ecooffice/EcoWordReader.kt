@@ -91,6 +91,32 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
         }
     }
     var structure by remember(uri){mutableStateOf<WordStructure?>(null)}
+    var signature by remember(uri){mutableStateOf<android.graphics.Bitmap?>(null)}
+    var signDialog by remember(uri){mutableStateOf(false)}
+    var place by remember(uri){mutableStateOf(false)}
+    var sx by remember(uri){mutableStateOf(.5f)}
+    var sy by remember(uri){mutableStateOf(.75f)}
+    var sw by remember(uri){mutableStateOf(.25f)}
+    var behind by remember(uri){mutableStateOf(false)}
+    val saveSignature=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")){target->
+        val bitmap=signature;val doc=structure
+        if(target!=null && bitmap!=null && doc!=null){
+            val x=sx;val y=sy;val width=sw;val back=behind
+            saving=true
+            scope.launch{
+                try{withContext(Dispatchers.IO){
+                    require(target!=uri)
+                    val png=ByteArrayOutputStream().apply{check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,this))}.toByteArray()
+                    val temp=ByteArrayOutputStream()
+                    (resolver.openInputStream(uri)?:error("Sin acceso")).use{DocxSignature.write(it,temp,png,x,y,width,bitmap.width.toFloat()/bitmap.height,doc.width,doc.height,back)}
+                    (resolver.openOutputStream(target,"wt")?:error("Destino inaccesible")).use{temp.writeTo(it)}
+                };status="Copia DOCX con firma guardada";place=false}
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(e:Exception){status=e.message?:"Error de firma"}
+                finally{saving=false}
+            }
+        }
+    }
     var layoutError by remember(uri){mutableStateOf<String?>(null)}
     var value by remember(uri) { mutableStateOf<List<String>?>(null) }
     var failure by remember(uri) { mutableStateOf<String?>(null) }
@@ -108,6 +134,25 @@ internal fun EcoWordReader(uri: Uri, zoom: Float = 1f, odt: Boolean = false,page
     LaunchedEffect(uri,odt) { if(!odt) try { structure=withContext(Dispatchers.IO){(resolver.openInputStream(uri) ?: error("Sin acceso")).use{readWordStructure(it)}} } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){layoutError=e.message ?: "Formato no disponible"} }
     Text(if (odt) "EcoWord · Vista de texto ODT" else "EcoWord · Vista estructurada DOCX")
     Text(if(!odt && structure!=null) "Vista estructurada preliminar: imágenes y estilos básicos. No equivale a impresión fiel." else "Vista de texto de respaldo, paginación aproximada.")
+    if(!odt && structure!=null) OutlinedButton(enabled=!saving,onClick={signDialog=true}){Text("Firmar documento Word")}
+    if(signDialog) EcoInkDialog(onInsert={signature=it;place=true},onClose={signDialog=false})
+    if(place && signature!=null && structure!=null){
+        val doc=structure!!;val bitmap=signature!!
+        AlertDialog(onDismissRequest={if(!saving)place=false},title={Text("Colocar firma en primera página")},text={
+            Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState())){
+                Text("Vista aproximada; arrastra la firma y usa los puntos para cambiar tamaño.")
+                BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(doc.width.toFloat()/doc.height).background(Color.White)){
+                    Column(Modifier.fillMaxSize().padding(12.dp)){
+                        Text(doc.header.flatMap{it.runs}.joinToString(""){it.text}.take(120),color=Color.Black,fontSize=9.sp)
+                        Text(doc.body.take(12).joinToString("\n"){p->p.runs.joinToString(""){it.text}}.take(1100),color=Color.Black,fontSize=9.sp,maxLines=20)
+                    }
+                    SignatureOverlay(bitmap,doc.width.toFloat()/doc.height,sx,sy,sw,{x,y->sx=x;sy=y},{sw=it})
+                }
+                Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=behind,onCheckedChange={behind=it});Text("Detrás del texto")}
+                Text("Tamaño");Slider(value=sw,onValueChange={sw=it},valueRange=.05f..0.9f)
+            }
+        },confirmButton={TextButton(enabled=!saving,onClick={saveSignature.launch("ECOOffice-firmado.docx")}){Text("Guardar documento")}},dismissButton={TextButton(enabled=!saving,onClick={place=false}){Text("Cancelar")}})
+    }
     if(layoutError!=null) Text("Vista estructurada no disponible: "+layoutError)
     if(originalText!=null) OutlinedButton(onClick={if(draft==null)draft=originalText;editing=true}) {Text("Editar texto y guardar copia DOCX")}
     if(status.isNotBlank()) Text(status)
