@@ -1,0 +1,2 @@
+# V28 — scanner multipage export
+Adds a bounded in-memory queue of up to 20 image pages, reorder/remove controls and offline PDF export using Android PdfDocument. Each page is independently scaled to fit A4 portrait/landscape, with no source modification. Page snapshots are limited to 1200 pixels on the longest side to bound memory. The PDF is image-only; invisible OCR text, full-resolution camera, perspective correction and physical acceptance remain pending. V27 OCR dependency and existing V26 features retained.

@@ -28,8 +28,24 @@ import kotlinx.coroutines.withContext
     var preview by remember {mutableStateOf<Bitmap?>(null)}
     var busy by remember {mutableStateOf(false)}
     var status by remember {mutableStateOf("")}
+    val pages=remember{mutableStateListOf<Bitmap>()}
     var language by remember{mutableStateOf("spa+eng")}
     var recognized by remember{mutableStateOf<String?>(null)}
+    val pdfSave=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){target->
+        if(target!=null && pages.isNotEmpty()){
+            val snapshot=pages.toList()
+            busy=true
+            scope.launch{
+                try{withContext(Dispatchers.IO){
+                    require(target!=source){"El destino no puede ser el archivo original"}
+                    (resolver.openOutputStream(target,"wt")?:error("Destino inaccesible")).use{EcoScanPdf.write(snapshot,it)}
+                };status="PDF de "+snapshot.size+" páginas guardado"}
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(e:Exception){status=e.message?:"Error exportando PDF"}
+                finally{busy=false}
+            }
+        }
+    }
     val camera=rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()){bitmap->
         if(bitmap!=null){source=null;original=bitmap;preview=bitmap;recognized=null;status="Fotografía de cámara (resolución de vista previa)"}
     }
@@ -135,6 +151,30 @@ import kotlinx.coroutines.withContext
                         finally{busy=false}
                     }
                 }){Text("Reconocer texto")}
+            }
+            preview?.let{bitmap->
+                OutlinedButton(enabled=!busy&&pages.size<20,onClick={
+                    // Bound memory by preserving a reduced, independent page snapshot.
+                    val scale=minOf(1f,1200f/maxOf(bitmap.width,bitmap.height))
+                    val w=(bitmap.width*scale).toInt().coerceAtLeast(1)
+                    val h=(bitmap.height*scale).toInt().coerceAtLeast(1)
+                    val scaled=Bitmap.createScaledBitmap(bitmap,w,h,true)
+                    pages.add(scaled.copy(Bitmap.Config.ARGB_8888,false))
+                    status="Página "+pages.size+" añadida. Importa o captura la siguiente."
+                }){Text("Añadir página al PDF")}
+            }
+            if(pages.isNotEmpty()){
+                Text("Escaneo multipágina · "+pages.size+"/20")
+                pages.forEachIndexed{index,page->
+                    Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                        Image(page.asImageBitmap(),"Página "+(index+1),Modifier.size(56.dp,72.dp))
+                        Text("Página "+(index+1),modifier=Modifier.weight(1f))
+                        TextButton(enabled=!busy&&index>0,onClick={val previous=pages[index-1];pages[index-1]=pages[index];pages[index]=previous}){Text("↑")}
+                        TextButton(enabled=!busy,onClick={pages.removeAt(index)}){Text("Quitar")}
+                    }
+                }
+                Button(enabled=!busy,onClick={pdfSave.launch("ECOOffice-escaneo.pdf")}){Text("Guardar PDF multipágina")}
+                Text("PDF de imágenes. La capa de texto OCR aún no está incluida.")
             }
             if(recognized!=null){
                 OutlinedTextField(value=recognized.orEmpty(),onValueChange={recognized=it.take(500000)},modifier=Modifier.fillMaxWidth().height(160.dp),label={Text("Texto reconocido editable")})
