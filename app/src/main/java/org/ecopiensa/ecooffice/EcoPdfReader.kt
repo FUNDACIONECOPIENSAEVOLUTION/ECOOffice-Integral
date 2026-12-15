@@ -35,6 +35,27 @@ internal fun EcoPdfReader(uri: Uri,pageDark:Boolean=false) {
     var status by remember(uri) { mutableStateOf("") }
     var busy by remember(uri) { mutableStateOf(false) }
     var targetPage by remember(uri) { mutableStateOf(0) }
+    var stamp by remember(uri) { mutableStateOf<Uri?>(null) }
+    var stampX by remember(uri) { mutableStateOf(0.8f) }
+    var stampY by remember(uri) { mutableStateOf(0.9f) }
+    var stampWidth by remember(uri) { mutableStateOf(0.25f) }
+    var stampDialog by remember(uri) { mutableStateOf(false) }
+    val pickStamp=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected ->
+        if(selected!=null) { stamp=selected; stampDialog=true }
+    }
+    val saveStamp=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { target ->
+        val selected=stamp
+        if(target!=null && selected!=null) {
+            val page=targetPage; val x=stampX; val y=stampY; val w=stampWidth
+            busy=true
+            scope.launch {
+                try { withContext(Dispatchers.IO){EcoPdfTools.addImage(context,uri,target,selected,page,x,y,w)};status="Copia PDF con imagen o firma guardada" }
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(e:Exception){status="Error: "+e.message}
+                finally {busy=false}
+            }
+        }
+    }
     val exportText = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { target ->
         if(target != null) {
             busy=true
@@ -88,6 +109,7 @@ internal fun EcoPdfReader(uri: Uri,pageDark:Boolean=false) {
                     finally {busy=false}
                 }
             }) { Text("Seleccionar texto") }
+            TextButton(enabled=!busy && count>0,onClick={targetPage=list.firstVisibleItemIndex;pickStamp.launch(arrayOf("image/*"))}) { Text("Insertar firma / imagen") }
             TextButton(enabled=!busy && count>0,onClick={exportText.launch("ECOOffice-texto.txt")}) { Text("Extraer texto") }
             TextButton(enabled=!busy && count>0,onClick={targetPage=list.firstVisibleItemIndex; note=""; edit=true}) { Text("Agregar texto") }
         }
@@ -100,6 +122,17 @@ internal fun EcoPdfReader(uri: Uri,pageDark:Boolean=false) {
                 }
             },confirmButton={TextButton(onClick={selectable=null}){Text("Cerrar")}})
         }
+        if(stampDialog) AlertDialog(onDismissRequest={stampDialog=false},title={Text("Firma o imagen · página ${targetPage+1}")},text={
+            Column {
+                Text("Selecciona la posición y tamaño. Se guarda una copia; el original permanece intacto.")
+                Text("Horizontal: ${(stampX*100).toInt()} %")
+                Slider(value=stampX,onValueChange={stampX=it})
+                Text("Vertical: ${(stampY*100).toInt()} %")
+                Slider(value=stampY,onValueChange={stampY=it})
+                Text("Ancho: ${(stampWidth*100).toInt()} %")
+                Slider(value=stampWidth,onValueChange={stampWidth=it},valueRange=0.05f..0.9f)
+            }
+        },confirmButton={TextButton(onClick={stampDialog=false;saveStamp.launch("ECOOffice-firmado.pdf")}){Text("Guardar copia")}},dismissButton={TextButton(onClick={stampDialog=false}){Text("Cancelar")}})
         if(edit) AlertDialog(onDismissRequest={edit=false},title={Text("Texto en página ${targetPage+1}")},text={
             Column { Text("Se añade al margen inferior de una copia PDF."); OutlinedTextField(value=note,onValueChange={note=it.take(120)},singleLine=true) }
         },confirmButton={TextButton(enabled=note.isNotBlank(),onClick={edit=false; saveNote.launch("ECOOffice-editado.pdf")}) { Text("Guardar copia") }},dismissButton={TextButton(onClick={edit=false}) { Text("Cancelar") }})

@@ -19,6 +19,31 @@ internal object EcoPdfTools {
             require(pageIndex in 0 until doc.numberOfPages)
             PDFTextStripper().apply { startPage=pageIndex+1; endPage=pageIndex+1 }.getText(doc).take(100000)
         }
+    fun addImage(context:Context,source:Uri,target:Uri,image:Uri,pageIndex:Int,x:Float,y:Float,width:Float) {
+        require(source!=target && image!=target)
+        val resolver=context.contentResolver
+        val opts=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
+        (resolver.openInputStream(image) ?: error("Imagen inaccesible")).use { android.graphics.BitmapFactory.decodeStream(it,null,opts) }
+        require(opts.outWidth>0 && opts.outHeight>0)
+        var sample=1
+        while(maxOf(opts.outWidth,opts.outHeight)/sample>2048) sample*=2
+        val bitmap=resolver.openInputStream(image)?.use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply{inSampleSize=sample}) } ?: error("Imagen inválida")
+        try {
+            read(context,source) { doc ->
+                require(pageIndex in 0 until doc.numberOfPages)
+                val page=doc.getPage(pageIndex)
+                require(page.rotation % 360 == 0) {"Por ahora solo páginas sin rotación"}
+                val box=page.cropBox
+                val b=NativeCore.imagePlacement(box.width,box.height,bitmap.width.toFloat()/bitmap.height,x,y,width) ?: error("Posición inválida")
+                val stamp=com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc,bitmap)
+                PDPageContentStream(doc,page,PDPageContentStream.AppendMode.APPEND,true,true).use { c ->
+                    c.drawImage(stamp,box.lowerLeftX+b[0],box.lowerLeftY+b[1],b[2],b[3])
+                }
+                val out=resolver.openOutputStream(target,"wt") ?: error("Destino inaccesible")
+                out.use { doc.save(it) }
+            }
+        } finally {bitmap.recycle()}
+    }
     fun extractText(context: Context, source: Uri, target: Uri) {
         require(source != target)
         read(context, source) { doc ->

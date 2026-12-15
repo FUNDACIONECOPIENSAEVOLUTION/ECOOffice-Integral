@@ -108,3 +108,27 @@ mod pagination_tests {
     #[test] fn unicode_preserved() { let s="á漢😀".repeat(30); assert_eq!(preview_pages(&s).join("").replace('\n',""),s); }
     #[test] fn blank() { assert_eq!(preview_pages(""),vec![String::new()]); }
 }
+
+pub fn image_placement(pw:f32,ph:f32,aspect:f32,x:f32,y:f32,width:f32)->Option<[f32;4]> {
+    if ![pw,ph,aspect,x,y,width].iter().all(|v|v.is_finite()) || pw<=0.0 || ph<=0.0 || aspect<=0.0 || !(0.05..=0.9).contains(&width) || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {return None;}
+    let w=(pw*width).min(ph*0.9*aspect);
+    let h=w/aspect;
+    if w<=0.0 || h<=0.0 || !h.is_finite(){return None;}
+    Some([(pw-w)*x,(ph-h)*(1.0-y),w,h])
+}
+#[no_mangle]
+pub extern "system" fn Java_org_ecopiensa_ecooffice_NativeCore_imagePlacement<'local>(
+    env:JNIEnv<'local>,_this:jni::objects::JObject<'local>,pw:f32,ph:f32,aspect:f32,x:f32,y:f32,width:f32
+)->jni::sys::jfloatArray {
+    let b=match image_placement(pw,ph,aspect,x,y,width){Some(v)=>v,None=>return std::ptr::null_mut()};
+    let arr=match env.new_float_array(4){Ok(v)=>v,Err(_)=>return std::ptr::null_mut()};
+    if env.set_float_array_region(&arr,0,&b).is_err(){return std::ptr::null_mut();}
+    arr.into_raw()
+}
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    #[test] fn corners(){assert_eq!(image_placement(600.,800.,2.,1.,1.,0.5),Some([300.,0.,300.,150.]));}
+    #[test] fn tall_image(){let b=image_placement(600.,800.,0.1,0.,0.,0.9).unwrap();assert!(b[3]<=721. && b[1]+b[3]<=800.001);}
+    #[test] fn invalid(){assert!(image_placement(600.,800.,0.,0.,0.,0.5).is_none());assert!(image_placement(600.,800.,2.,f32::NAN,0.,0.5).is_none());}
+}
