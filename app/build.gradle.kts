@@ -10,11 +10,18 @@ android {
     applicationId = "org.ecopiensa.ecooffice"
     minSdk = 26
     targetSdk = 35
-    versionCode = 21
-    versionName = "0.21.0-alpha"
+    versionCode = 22
+    versionName = "0.22.0-alpha"
     ndk { abiFilters += listOf("arm64-v8a","armeabi-v7a","x86_64") }
   }
-  buildTypes { release { isMinifyEnabled = false } }
+  buildTypes {
+    release { isMinifyEnabled = false }
+    create("playRelease") {
+      initWith(getByName("release"))
+      matchingFallbacks += listOf("release")
+      isMinifyEnabled = false
+    }
+  }
   compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
   kotlinOptions { jvmTarget = "17" }
   buildFeatures { compose = true }

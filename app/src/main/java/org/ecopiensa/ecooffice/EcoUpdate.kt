@@ -78,6 +78,16 @@ internal object EcoUpdate {
         while(true) { val n=read(buf); if(n<0) break; require(out.size()+n<=max); out.write(buf,0,n) }
         return out.toByteArray()
     }
+    @Suppress("DEPRECATION")
+    fun usesPlayChannel(context:Context):Boolean {
+        val permissions=context.packageManager.getPackageInfo(context.packageName,PackageManager.GET_PERMISSIONS).requestedPermissions
+        return permissions?.contains("android.permission.REQUEST_INSTALL_PACKAGES") != true
+    }
+    fun openPlay(context:Context) {
+        val id=context.packageName
+        try {context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id="+id)).setPackage("com.android.vending"))}
+        catch(_:android.content.ActivityNotFoundException){context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://play.google.com/store/apps/details?id="+id)))}
+    }
     fun installedLabel(context:Context):String {
         val info=context.packageManager.getPackageInfo(context.packageName,0)
         return (info.versionName ?: "?")+" (V"+installedVersion(context)+")"
@@ -103,6 +113,7 @@ internal object EcoUpdate {
         require(!old.isNullOrEmpty() && !fresh.isNullOrEmpty() && old.toSet()==fresh.toSet()) { "Firma distinta: instalación bloqueada" }
     }
     fun installerIntent(context:Context,file:File):Intent {
+        require(!usesPlayChannel(context)) {"Las actualizaciones de esta edición se gestionan mediante Google Play"}
         verify(context,file)
         require(context.packageManager.canRequestPackageInstalls()) {"Android requiere permiso de instalación para ECOOffice"}
         val uri=FileProvider.getUriForFile(context,context.packageName+".updates",file)
@@ -114,6 +125,7 @@ internal object EcoUpdate {
         }
     }
     fun download(context:Context,release:Release):File {
+        require(!usesPlayChannel(context)) {"Canal Google Play: descarga externa deshabilitada"}
         require(release.versionCode>installedVersion(context)) { "Ya tienes esta versión o una superior" }
         val dir=File(context.cacheDir,"updates").apply { mkdirs() }
         val file=File.createTempFile("ecooffice-",".apk",dir)
@@ -134,6 +146,12 @@ internal object EcoUpdate {
 @Composable
 internal fun EcoUpdatePanel() {
     val context=LocalContext.current
+    if(remember(context){EcoUpdate.usesPlayChannel(context)}) {
+        Text("Versión instalada: "+EcoUpdate.installedLabel(context))
+        Text("Canal Google Play · actualizaciones gestionadas por la tienda")
+        OutlinedButton(onClick={EcoUpdate.openPlay(context)}){Text("Buscar actualización en Google Play")}
+        return
+    }
     val scope=rememberCoroutineScope()
     var release by remember { mutableStateOf<EcoUpdate.Release?>(null) }
     var apk by remember { mutableStateOf<File?>(null) }
@@ -195,6 +213,7 @@ internal fun EcoUpdatePanel() {
 @Composable
 internal fun EcoUpdateOnOpen(document: Uri?) {
     val context=LocalContext.current
+    if(remember(context){EcoUpdate.usesPlayChannel(context)}) return
     val scope=rememberCoroutineScope()
     var candidate by remember { mutableStateOf<EcoUpdate.Release?>(null) }
     var ignored by remember { mutableStateOf<Long?>(null) }
