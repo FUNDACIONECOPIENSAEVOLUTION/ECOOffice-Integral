@@ -2,19 +2,18 @@
 
 Suite documental unificada de Fundación Ecopiensa Evolution. **MVP Android**, con interfaz Kotlin/Jetpack Compose y núcleo **Rust** compilado como biblioteca nativa ARM64/ARMv7/x86_64.
 
-## Estado real
-- ✅ Selección de archivos por Storage Access Framework (SAF), sin acceso indiscriminado al almacenamiento.
-- ✅ Interfaz oscura moderna, acceso al archivo, compartir y menú contextual radial.
-- ✅ Núcleo Rust para identificación de formatos por extensión y propiedades de archivo; JNI.
-- ✅ Visualización de PDF mediante PdfRenderer de Android (solo lectura), texto plano y CSV.
-- ✅ Escanear/importar documentos mediante el selector del sistema (no OCR todavía).
-- 🚧 Edición avanzada DOCX/XLSX/PPTX, OCR offline, PDF editable y conversiones fieles: **no implementadas aún**.
-- 🚧 Escritorio Windows/Linux: planificado, no compilado.
+## Estado real (V36 alfa, no estable)
+- Selección SAF, apertura de documentos compatibles desde otras aplicaciones, compartir, zoom y tema de página.
+- PDF: visor, firma manuscrita y herramientas; sin edición general del texto PDF.
+- DOCX/ODT: vista estructurada y edición de párrafos compatibles DOCX, firmas y exportación; no motor WYSIWYG completo ni fidelidad de impresión garantizada.
+- XLSX/ODS: lector local de hojas, valores y fórmulas almacenadas con límites; **solo lectura**, sin estilos ni recálculo. CSV: vista previa. [V36 y pruebas](docs/spreadsheet-v36.md).
+- PPTX/ODP: vista textual por diapositiva; sin reproducción fiel del diseño.
+- Escáner multipágina, cámara, OCR ES/EN local y exportación a PDF buscable; aceptación física pendiente.
+- Conversiones: imágenes a PDF, PDF a PNG en ZIP. Funcionamiento avanzado, edición de hojas/presentaciones y más conversiones pendientes.
+- Escritorio Windows/Linux: planificado, no compilado.
 
-## Compilación
-[Android CI](../../actions/workflows/android.yml) genera un APK **debug firmado automáticamente por Android SDK para pruebas**, no una firma de distribución. Descargue el artefacto `ecooffice-debug-apk` desde la ejecución exitosa. Para su teléfono use `app-debug.apk`. Android puede solicitar autorización para instalar APK desde el navegador/gestor de archivos. No habilite permisos adicionales innecesarios.
-
-No suba keystores, contraseñas ni claves privadas al repositorio público. Para publicación se requiere un keystore propio fuera del repo y un flujo de firma protegido.
+## Compilación y distribución
+[CI Android](../../actions/workflows/android.yml) ejecuta pruebas Rust y JVM y genera artefactos de prueba. La publicación alfa firmada se condiciona a pruebas y verificación del certificado registrado. Consulte [publicaciones](../../releases) y los archivos SHA256SUMS, APK-SIGNATURE y permisos. Un APK debug no sustituye al APK firmado instalado; no desinstale para actualizar. La distribución estable exige aceptación física y las comprobaciones documentadas en [ANDROID_RELEASE.md](docs/ANDROID_RELEASE.md). No suba claves ni contraseñas.
 
 ## Marca
 Logotipo oficial cargado por el propietario: `logo ecopiensa  traspaewncia.png`.

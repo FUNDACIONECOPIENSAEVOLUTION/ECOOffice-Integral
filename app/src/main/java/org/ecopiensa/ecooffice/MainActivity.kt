@@ -192,6 +192,8 @@ private fun DocumentPreview(uri: Uri, name: String,pageDark:Boolean) {
                         lower.endsWith(".odp") || mime == "application/vnd.oasis.opendocument.presentation" -> EcoSlidesReader(uri,zoom,true,pageDark)
                         lower.endsWith(".odt") || mime == "application/vnd.oasis.opendocument.text" -> EcoWordReader(uri, zoom, odt = true,pageDark=pageDark)
                         lower.endsWith(".docx") || mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> EcoWordReader(uri, zoom,pageDark=pageDark)
+                        lower.endsWith(".xlsx") || mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> EcoSpreadsheetReader(uri,zoom,false)
+                        lower.endsWith(".ods") || mime == "application/vnd.oasis.opendocument.spreadsheet" -> EcoSpreadsheetReader(uri,zoom,true)
                         lower.endsWith(".csv") || mime == "text/csv" -> EcoCsvReader(uri, zoom)
                         lower.endsWith(".txt") || lower.endsWith(".md") || mime == "text/plain" -> {
                             var value by remember(uri) { mutableStateOf<String?>(null) }
