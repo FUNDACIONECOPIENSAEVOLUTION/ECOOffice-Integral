@@ -20,7 +20,13 @@ private data class CsvCopy(val rows: List<List<String>>, val separator: Char)
 
 @Composable
 internal fun EcoCsvReader(uri: Uri, zoom: Float) {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val store = remember(uri) {
+        val key = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(uri.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        android.util.AtomicFile(java.io.File(context.noBackupFilesDir, "csv-draft-$key"))
+    }
     val scope = rememberCoroutineScope()
     var separator by remember(uri) { mutableStateOf(',') }
     var data by remember(uri, separator) { mutableStateOf<CsvPreview?>(null) }
@@ -32,6 +38,45 @@ internal fun EcoCsvReader(uri: Uri, zoom: Float) {
     var page by remember(uri, separator) { mutableStateOf(0) }
     var busy by remember(uri) { mutableStateOf(false) }
     var status by remember(uri) { mutableStateOf("") }
+    var recoveryChecked by remember(uri) { mutableStateOf(false) }
+    fun persist(rows: List<List<String>>): Boolean {
+        return try {
+            val bytes = CsvSave.encode(rows, separator)
+            val stream = store.startWrite()
+            try {
+                stream.write(separator.code)
+                stream.write(bytes)
+                store.finishWrite(stream)
+            } catch (e: Exception) {
+                store.failWrite(stream)
+                throw e
+            }
+            draft = rows
+            true
+        } catch (e: Exception) {
+            status = "No se guardó el borrador: " + e.message
+            false
+        }
+    }
+    LaunchedEffect(uri) {
+        try {
+            val recovered = withContext(Dispatchers.IO) {
+                store.openRead().use { input ->
+                    val sep = input.read().toChar()
+                    require(sep == ',' || sep == ';')
+                    val result = readCsvPreview(input.bufferedReader(), sep)
+                    require(!result.truncated)
+                    CsvCopy(result.rows, sep)
+                }
+            }
+            separator = recovered.separator
+            draft = recovered.rows
+            status = "Borrador local recuperado"
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: java.io.FileNotFoundException) { /* no draft */ }
+        catch (e: Exception) { status = "No se pudo recuperar el borrador: " + e.message }
+        finally { recoveryChecked = true }
+    }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { target ->
         val copy = pending
         pending = null
@@ -64,7 +109,7 @@ internal fun EcoCsvReader(uri: Uri, zoom: Float) {
         catch (e: Exception) { error = e.message ?: "Error de lectura" }
     }
     val preview = data
-    val locked = busy || draft != null || pending != null
+    val locked = !recoveryChecked || busy || draft != null || pending != null
     Text("EcoExcel · CSV")
     Row {
         TextButton(enabled = !locked, onClick = { separator = ',' }) { Text(if (separator == ',') "✓ Coma" else "Coma") }
@@ -74,20 +119,19 @@ internal fun EcoCsvReader(uri: Uri, zoom: Float) {
     else if (preview == null) CircularProgressIndicator()
     else {
         if (preview.truncated) Text("Vista parcial: máximo 200 filas y 500.000 caracteres. Edición deshabilitada para evitar pérdida de datos.")
-        if (draft == null && !preview.truncated) {
-            OutlinedButton(enabled = !busy, onClick = { draft = preview.rows.map { it.toList() }; page = 0; status = "" }) { Text("Editar copia") }
+        if (recoveryChecked && draft == null && !preview.truncated) {
+            OutlinedButton(enabled = !busy, onClick = { if (persist(preview.rows.map { it.toList() })) { page = 0; status = "" } }) { Text("Editar copia") }
         }
         val rows = draft ?: preview.rows
         val columns = rows.maxOfOrNull { it.size } ?: 0
         if (draft != null) {
-            Text("Edición local de una copia. Guarde antes de cerrar; las fórmulas se conservan como texto CSV y otro programa puede interpretarlas.")
+            Text("Edición local de una copia. Borrador local automático; guarde una copia para exportar; las fórmulas se conservan como texto CSV y otro programa puede interpretarlas.")
             Row {
                 TextButton(enabled = !busy && rows.size < CsvSave.MAX_ROWS, onClick = {
-                    draft = rows + listOf(List(maxOf(1, columns)) { "" })
-                    page = rows.size / 20
+                    if (persist(rows + listOf(List(maxOf(1, columns)) { "" }))) page = rows.size / 20
                 }) { Text("Añadir fila") }
                 TextButton(enabled = !busy && rows.isNotEmpty() && columns < CsvSave.MAX_COLUMNS, onClick = {
-                    draft = rows.map { it + List(columns + 1 - it.size) { "" } }
+                    persist(rows.map { it + List(columns + 1 - it.size) { "" } })
                 }) { Text("Añadir columna") }
             }
             Row {
@@ -98,7 +142,7 @@ internal fun EcoCsvReader(uri: Uri, zoom: Float) {
                         save.launch("ECOOffice-copia.csv")
                     } catch (e: IllegalArgumentException) { status = e.message ?: "CSV no válido" }
                 }) { Text("Guardar copia") }
-                TextButton(enabled = !busy && pending == null, onClick = { draft = null; page = 0; status = "Copia de edición descartada" }) { Text("Descartar") }
+                TextButton(enabled = !busy && pending == null, onClick = { store.delete(); draft = null; page = 0; status = "Copia de edición descartada" }) { Text("Descartar") }
             }
         }
         if (busy) CircularProgressIndicator()
@@ -122,7 +166,7 @@ internal fun EcoCsvReader(uri: Uri, zoom: Float) {
                                     this[selected.second] = cellText
                                 }.toList()
                             }
-                            try { CsvSave.encode(changed, separator); draft = changed; status = "" }
+                            try { if (persist(changed)) status = "" }
                             catch (e: IllegalArgumentException) { status = e.message ?: "La copia supera los límites" }
                         }
                         editingCell = null
