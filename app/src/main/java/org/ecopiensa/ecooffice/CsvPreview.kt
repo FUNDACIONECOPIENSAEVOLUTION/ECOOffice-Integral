@@ -26,10 +26,11 @@ internal fun readCsvPreview(input: Reader, separator: Char = ',', maxRows: Int =
     while (true) {
         val code = input.read()
         if (code == -1) break
-        if (++count > maxChars || rows.size >= maxRows) return CsvPreview(rows, true)
+        if (++count > maxChars) return CsvPreview(rows, true)
         val c = code.toChar()
         if (count == 1 && c == '\uFEFF') continue
         if (skipLf) { skipLf = false; if (c == '\n') continue }
+        if (rows.size >= maxRows) return CsvPreview(rows, true)
         active = true
         if (quoted) {
             if (c == '"') { quoted = false; closed = true } else cell.append(c)

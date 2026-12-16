@@ -17,4 +17,19 @@ class CsvPreviewTest {
   assertTrue(readCsvPreview("".reader()).rows.isEmpty())
   assertEquals(listOf(listOf("a","")),readCsvPreview("a,".reader()).rows)
  }
+ @Test fun saveAndReopen() {
+  val rows = listOf(listOf("Tuluá", "a;b", "a\"b", "multi\nline", ""), listOf("x"))
+  val encoded = CsvSave.encode(rows, ';').toString(Charsets.UTF_8)
+  val result = readCsvPreview(encoded.reader(), ';')
+  assertEquals(rows, result.rows)
+  assertFalse(result.truncated)
+ }
+ @Test fun fullRowLimitWithCrlf() {
+  val rows = List(200) { listOf("fila ${it+1}") }
+  val encoded = CsvSave.encode(rows, ',').toString(Charsets.UTF_8)
+  val result = readCsvPreview(encoded.reader())
+  assertEquals(rows, result.rows)
+  assertFalse(result.truncated)
+  assertTrue(readCsvPreview((encoded+"extra\r\n").reader()).truncated)
+ }
 }

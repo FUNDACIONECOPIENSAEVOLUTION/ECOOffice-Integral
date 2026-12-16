@@ -2,11 +2,11 @@
 
 Suite documental unificada de Fundación Ecopiensa Evolution. **MVP Android**, con interfaz Kotlin/Jetpack Compose y núcleo **Rust** compilado como biblioteca nativa ARM64/ARMv7/x86_64.
 
-## Estado real (V36 alfa, no estable)
+## Estado real (V37 alfa, no estable)
 - Selección SAF, apertura de documentos compatibles desde otras aplicaciones, compartir, zoom y tema de página.
 - PDF: visor, firma manuscrita y herramientas; sin edición general del texto PDF.
 - DOCX/ODT: vista estructurada y edición de párrafos compatibles DOCX, firmas y exportación; no motor WYSIWYG completo ni fidelidad de impresión garantizada.
-- XLSX/ODS: lector local de hojas, valores y fórmulas almacenadas con límites; **solo lectura**, sin estilos ni recálculo. CSV: vista previa. [V36 y pruebas](docs/spreadsheet-v36.md).
+- XLSX/ODS: lector local de hojas, valores y fórmulas almacenadas con límites; **solo lectura**, sin estilos ni recálculo. CSV: edición acotada y guardado de copia. [V37 y pruebas](docs/csv-edit-v37.md). [V36 y pruebas](docs/spreadsheet-v36.md).
 - PPTX/ODP: vista textual por diapositiva; sin reproducción fiel del diseño.
 - Escáner multipágina, cámara, OCR ES/EN local y exportación a PDF buscable; aceptación física pendiente.
 - Conversiones: imágenes a PDF, PDF a PNG en ZIP. Funcionamiento avanzado, edición de hojas/presentaciones y más conversiones pendientes.

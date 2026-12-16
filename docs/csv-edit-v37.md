@@ -1,0 +1,5 @@
+# V37: edición de CSV y guardado como copia
+- El lector CSV mantiene la apertura de valores, comas/puntos y coma, desplazamiento y zoom; agrega páginas de 20 filas, edición de celdas, inserción de fila/columna y guardado SAF como un archivo diferente del original.
+- No permite editar vistas parciales; impide escribir en la URI original. El escritor UTF-8 conserva valores, comillas, delimitadores y saltos de línea; no interpreta ni altera fórmulas CSV. Otros programas pueden interpretar fórmulas cuando se abren.
+- Conserva los límites del lector (200 filas, 50 columnas, 500.000 caracteres de CSV), validación previa al guardado y error visible; los cambios sin guardar siguen siendo volátiles. No ofrece aún historial ni recuperación tras cierre.
+- Dos grupos de pruebas JVM del escritor: escapado, caracteres españoles, delimitadores, multilinea y límites. JUnit repite esas pruebas. La prueba de ida/vuelta Kotlin verifica compatibilidad con el lector. Pendiente CI Android, prueba de SAF real y guardado, reapertura, cancelación, y ausencia de cambios en el original.
