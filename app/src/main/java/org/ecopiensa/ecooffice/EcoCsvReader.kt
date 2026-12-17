@@ -31,7 +31,7 @@ internal fun EcoCsvReader(uri: Uri, zoom: Float) {
     var separator by remember(uri) { mutableStateOf(',') }
     var data by remember(uri, separator) { mutableStateOf<CsvPreview?>(null) }
     var error by remember(uri, separator) { mutableStateOf<String?>(null) }
-    var draft by remember(uri, separator) { mutableStateOf<List<List<String>>?>(null) }
+    var draft by remember(uri) { mutableStateOf<List<List<String>>?>(null) }
     var pending by remember(uri) { mutableStateOf<CsvCopy?>(null) }
     var editingCell by remember(uri, separator) { mutableStateOf<Pair<Int,Int>?>(null) }
     var cellText by remember(uri, separator) { mutableStateOf("") }
@@ -116,13 +116,15 @@ internal fun EcoCsvReader(uri: Uri, zoom: Float) {
         TextButton(enabled = !locked, onClick = { separator = ';' }) { Text(if (separator == ';') "✓ Punto y coma" else "Punto y coma") }
     }
     if (error != null) Text(error!!)
-    else if (preview == null) CircularProgressIndicator()
-    else {
-        if (preview.truncated) Text("Vista parcial: máximo 200 filas y 500.000 caracteres. Edición deshabilitada para evitar pérdida de datos.")
-        if (recoveryChecked && draft == null && !preview.truncated) {
+    if (draft == null && preview == null) {
+        if (error == null) CircularProgressIndicator()
+        if (status.isNotEmpty()) Text(status)
+    } else {
+        if (preview?.truncated == true && draft == null) Text("Vista parcial: máximo 200 filas y 500.000 caracteres. Edición deshabilitada para evitar pérdida de datos.")
+        if (recoveryChecked && draft == null && preview != null && !preview.truncated) {
             OutlinedButton(enabled = !busy, onClick = { if (persist(preview.rows.map { it.toList() })) { page = 0; status = "" } }) { Text("Editar copia") }
         }
-        val rows = draft ?: preview.rows
+        val rows = draft ?: preview?.rows.orEmpty()
         val columns = rows.maxOfOrNull { it.size } ?: 0
         if (draft != null) {
             Text("Edición local de una copia. Borrador local automático; guarde una copia para exportar; las fórmulas se conservan como texto CSV y otro programa puede interpretarlas.")
