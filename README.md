@@ -2,14 +2,14 @@
 
 Suite documental unificada de Fundación Ecopiensa Evolution. **MVP Android**, con interfaz Kotlin/Jetpack Compose y núcleo **Rust** compilado como biblioteca nativa ARM64/ARMv7/x86_64.
 
-## Estado real (V41 alfa, no estable)
+## Estado real (V42 alfa, no estable)
 - Selección SAF, apertura de documentos compatibles desde otras aplicaciones, compartir, zoom y tema de página.
 - PDF: visor, firma manuscrita y herramientas; sin edición general del texto PDF.
 - DOCX/ODT: vista estructurada y edición de párrafos compatibles DOCX, firmas y exportación; no motor WYSIWYG completo ni fidelidad de impresión garantizada.
 - XLSX: vista local y edición acotada de celdas constantes existentes, guardado de copia conservando las demás partes; sin recálculo ni renderizado fiel. [V40 y pruebas](docs/xlsx-edit-v40.md). ODS: edición acotada de celdas constantes existentes, copia local y protección de estructuras complejas. [V41 y pruebas](docs/ods-edit-v41.md). CSV: edición acotada, guardado de copia y borradores recuperables (V38/V39). [V37](docs/csv-edit-v37.md) · [V36](docs/spreadsheet-v36.md).
-- PPTX/ODP: vista textual por diapositiva; sin reproducción fiel del diseño.
+- PPTX/ODP: vista textual por diapositiva en orden de presentación, con espacios y saltos explícitos; sin reproducción fiel del diseño ni edición. [V42 y pruebas](docs/slides-order-v42.md).
 - Escáner multipágina, cámara, OCR ES/EN local y exportación a PDF buscable; aceptación física pendiente.
-- Conversiones: imágenes a PDF, PDF a PNG en ZIP. Funcionamiento avanzado, edición de hojas/presentaciones y más conversiones pendientes.
+- Conversiones: imágenes a PDF, PDF a PNG en ZIP. Funcionamiento avanzado, cálculo de hojas, edición de presentaciones y más conversiones pendientes.
 - Escritorio Windows/Linux: planificado, no compilado.
 
 ## Compilación y distribución
