@@ -34,7 +34,7 @@ public final class XlsxEditor {
         long total = 0;
         byte[] buffer = new byte[8192];
         for (int n; (n = in.read(buffer)) != -1;) {
-            if ((total += n) > MAX_ZIP) throw new IOException("Archivo XLSX demasiado grande");
+            if ((total += n) > MAX_ZIP) throw new IOException("Archivo de hoja de cálculo demasiado grande");
             md.update(buffer, 0, n); out.write(buffer, 0, n);
         }
         StringBuilder hex = new StringBuilder(64);
@@ -57,7 +57,7 @@ public final class XlsxEditor {
         for (Element e : elements(root)) if (is(e, ns, name)) return e;
         return null;
     }
-    private static byte[] readPart(ZipFile zip, String name) throws IOException {
+    static byte[] readPart(ZipFile zip, String name) throws IOException {
         ZipEntry e = zip.getEntry(name);
         if (e == null || e.getSize() > MAX_XML) throw new IOException("Parte XLSX ausente o demasiado grande: "+name);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -70,10 +70,10 @@ public final class XlsxEditor {
         }
         return out.toByteArray();
     }
-    private static Element xml(ZipFile zip, String name) throws Exception {
+    static Element xml(ZipFile zip, String name) throws Exception {
         return SpreadsheetPreview.xml(Collections.singletonMap(name, readPart(zip,name)), name);
     }
-    private static byte[] serialize(Element root) throws Exception {
+    static byte[] serialize(Element root) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Transformer t = TransformerFactory.newInstance().newTransformer();
         t.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
@@ -125,14 +125,14 @@ public final class XlsxEditor {
             if(decimal.stripTrailingZeros().precision()>15) throw new IllegalArgumentException("Máximo 15 dígitos significativos; use texto");
         }
     }
-    private static void validateZip(ZipFile zip) throws IOException {
+    static void validateZip(ZipFile zip) throws IOException {
         Set<String> names=new HashSet<>(); long total=0;
         Enumeration<? extends ZipEntry> es=zip.entries();
         while(es.hasMoreElements()) {
             ZipEntry e=es.nextElement(); String n=e.getName(), lower=n.toLowerCase(Locale.ROOT);
             if(names.size()>=4096 || !names.add(n) || n.startsWith("/") || n.contains("\\") ||
                     Arrays.asList(n.split("/")).contains("..") || e.getSize()<0 || (total+=e.getSize())>MAX_ZIP)
-                throw new IOException("Paquete XLSX no compatible o demasiado grande");
+                throw new IOException("Paquete de hoja de cálculo no compatible o demasiado grande");
             if(lower.contains("_xmlsignatures/") || lower.endsWith("vbaproject.bin") || lower.startsWith("xl/macrosheets/"))
                 throw new IOException("No se editan documentos con macros o firmas digitales");
         }

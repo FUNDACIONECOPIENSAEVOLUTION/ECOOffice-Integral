@@ -26,13 +26,17 @@ private data class SheetCell(val sheet: String, val row: Int, val column: Int) {
     val address: String get() = (if (column < 26) ('A' + column).toString() else "A" + ('A' + (column - 26))) + (row + 1)
 }
 
-private fun snapshotXlsx(resolver: ContentResolver, uri: Uri, file: File): String =
+private fun snapshotSpreadsheet(resolver: ContentResolver, uri: Uri, file: File): String =
     (resolver.openInputStream(uri) ?: error("Archivo inaccesible")).use { input ->
         file.outputStream().use { XlsxEditor.snapshot(input, it) }
     }
 
 @Composable
 internal fun EcoSpreadsheetReader(uri: Uri, zoom: Float, ods: Boolean) {
+    val format = if (ods) "ODS" else "XLSX"
+    val extension = if (ods) ".ods" else ".xlsx"
+    val mime = if (ods) "application/vnd.oasis.opendocument.spreadsheet"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     val context = LocalContext.current
     val resolver = context.contentResolver
     val scope = rememberCoroutineScope()
@@ -49,7 +53,7 @@ internal fun EcoSpreadsheetReader(uri: Uri, zoom: Float, ods: Boolean) {
     var status by remember(uri, ods) { mutableStateOf("") }
     var busy by remember(uri, ods) { mutableStateOf(false) }
     var pending by remember(uri, ods) { mutableStateOf<List<XlsxEditor.Edit>?>(null) }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { target ->
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { target ->
         val changes = pending
         val expected = fingerprint
         pending = null
@@ -60,21 +64,24 @@ internal fun EcoSpreadsheetReader(uri: Uri, zoom: Float, ods: Boolean) {
                 scope.launch {
                     try {
                         withContext(Dispatchers.IO) {
-                            val source = File.createTempFile("eco-xlsx-source-", ".xlsx", context.cacheDir)
+                            val source = File.createTempFile("eco-sheet-source-", extension, context.cacheDir)
                             var result: File? = null
                             try {
-                                require(snapshotXlsx(resolver, uri, source) == expected) { "El original cambió; vuelva a abrirlo antes de editar." }
-                                val staged = File.createTempFile("eco-xlsx-result-", ".xlsx", context.cacheDir)
+                                require(snapshotSpreadsheet(resolver, uri, source) == expected) { "El original cambió; vuelva a abrirlo antes de editar." }
+                                val staged = File.createTempFile("eco-sheet-result-", extension, context.cacheDir)
                                 result = staged
-                                staged.outputStream().use { XlsxEditor.write(source, it, changes) }
+                                staged.outputStream().use {
+                                    if (ods) OdsEditor.write(source, it, changes)
+                                    else XlsxEditor.write(source, it, changes)
+                                }
                                 // Reopen the complete staged package before writing to the selected destination.
-                                staged.inputStream().use { SpreadsheetPreview.read(it, false) }
+                                staged.inputStream().use { SpreadsheetPreview.read(it, ods) }
                                 (resolver.openOutputStream(target, "wt") ?: error("Sin acceso al destino")).use { out ->
                                     staged.inputStream().use { it.copyTo(out) }
                                 }
                             } finally { source.delete(); result?.delete() }
                         }
-                        status = "Copia XLSX guardada. El original permanece intacto. Abra la copia para continuar; las fórmulas requieren recalcular."
+                        status = "Copia $format guardada. El original permanece intacto. Abra la copia para continuar; las fórmulas requieren recalcular."
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { status = "No se guardó una copia válida: " + (e.message ?: "Error") + ". Revise el destino, que puede estar vacío o incompleto." }
                     finally { busy = false }
@@ -85,16 +92,11 @@ internal fun EcoSpreadsheetReader(uri: Uri, zoom: Float, ods: Boolean) {
     LaunchedEffect(uri, ods) {
         try {
             val loaded = withContext(Dispatchers.IO) {
-                if (ods) {
-                    val input = resolver.openInputStream(uri) ?: error("Archivo inaccesible")
-                    Pair(input.use { SpreadsheetPreview.read(it, true) }, null)
-                } else {
-                    val source = File.createTempFile("eco-xlsx-preview-", ".xlsx", context.cacheDir)
-                    try {
-                        val hash = snapshotXlsx(resolver, uri, source)
-                        Pair(source.inputStream().use { SpreadsheetPreview.read(it, false) }, hash)
-                    } finally { source.delete() }
-                }
+                val source = File.createTempFile("eco-sheet-preview-", extension, context.cacheDir)
+                try {
+                    val hash = snapshotSpreadsheet(resolver, uri, source)
+                    Pair(source.inputStream().use { SpreadsheetPreview.read(it, ods) }, hash)
+                } finally { source.delete() }
             }
             book = loaded.first
             fingerprint = loaded.second
@@ -104,9 +106,9 @@ internal fun EcoSpreadsheetReader(uri: Uri, zoom: Float, ods: Boolean) {
             error = e.message ?: "No se pudo leer el libro"
         }
     }
-    Text("EcoExcel · " + (if (ods) "ODS" else "XLSX"))
-    Text(if (ods) "Solo lectura · Valores sin formato; las fórmulas no se recalculan."
-        else "Vista de valores sin formato. Edición acotada de celdas XLSX existentes; fórmulas, celdas combinadas y texto enriquecido protegidos.")
+    Text("EcoExcel · $format")
+    Text("Vista de valores sin formato. Edición acotada de celdas $format existentes; fórmulas, celdas combinadas y texto enriquecido protegidos.")
+    if (ods) Text("Las filas y celdas repetidas, así como las fórmulas matriciales, no se editan.")
     val current = book
     val locked = busy || pending != null
     if (error != null) {
@@ -114,16 +116,16 @@ internal fun EcoSpreadsheetReader(uri: Uri, zoom: Float, ods: Boolean) {
     } else if (current == null) {
         CircularProgressIndicator()
     } else {
-        if (!ods && fingerprint != null) {
-            if (!editing) OutlinedButton(enabled = !locked, onClick = { editing = true; status = "" }) { Text("Editar copia XLSX") }
+        if (fingerprint != null) {
+            if (!editing) OutlinedButton(enabled = !locked, onClick = { editing = true; status = "" }) { Text("Editar copia $format") }
             else {
                 Text("Toque una celda para cambiar texto o número. No se crean celdas nuevas ni se recalculan fórmulas. Guarde antes de cerrar.")
                 Text("Cambios pendientes: ${edits.size}/256")
                 Button(enabled = !locked && edits.isNotEmpty(), onClick = {
                     pending = edits.values.toList()
-                    try { save.launch("ECOOffice-editado.xlsx") }
+                    try { save.launch("ECOOffice-editado$extension") }
                     catch (e: Exception) { pending = null; status = e.message ?: "No se pudo abrir el selector" }
-                }) { Text("Guardar copia XLSX") }
+                }) { Text("Guardar copia $format") }
                 TextButton(enabled = !locked, onClick = { edits.clear(); editing = false; status = "Cambios descartados" }) { Text("Descartar cambios") }
             }
         }
@@ -139,7 +141,7 @@ internal fun EcoSpreadsheetReader(uri: Uri, zoom: Float, ods: Boolean) {
             Text("Vista parcial: máximo 16 hojas, 200 filas, 40 columnas y 2.000 caracteres por celda. Las partes no editadas se conservan.")
         }
         detail?.let { (cell, value) ->
-            if (editing && !ods) {
+            if (editing) {
                 AlertDialog(onDismissRequest = { detail = null }, title = { Text("Editar ${cell.address}") },
                     text = {
                         Column {
