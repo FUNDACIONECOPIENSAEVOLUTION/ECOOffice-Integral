@@ -118,7 +118,7 @@ public final class SpreadsheetPreview {
 
     // OOXML and ODF need no DTD. Reject declarations before parsing (also UTF-16/32);
     // prevent resolving external entities even on Android DOM implementations with limited features.
-    private static Element xml(Map<String, byte[]> parts, String name) throws Exception {
+    static Element xml(Map<String, byte[]> parts, String name) throws Exception {
         byte[] bytes = parts.get(name);
         if (bytes == null) throw new IOException("Falta una parte del libro: " + name);
         String ascii = new String(bytes, StandardCharsets.ISO_8859_1).replace(String.valueOf((char) 0), "").toUpperCase(java.util.Locale.ROOT);
@@ -338,3 +338,4 @@ public final class SpreadsheetPreview {
         return new Book(sheets, truncated);
     }
 }
+

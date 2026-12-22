@@ -1,6 +1,9 @@
 package org.ecopiensa.ecooffice
 
+import android.content.ContentResolver
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
@@ -15,22 +18,86 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+
+private data class SheetCell(val sheet: String, val row: Int, val column: Int) {
+    val address: String get() = (if (column < 26) ('A' + column).toString() else "A" + ('A' + (column - 26))) + (row + 1)
+}
+
+private fun snapshotXlsx(resolver: ContentResolver, uri: Uri, file: File): String =
+    (resolver.openInputStream(uri) ?: error("Archivo inaccesible")).use { input ->
+        file.outputStream().use { XlsxEditor.snapshot(input, it) }
+    }
 
 @Composable
 internal fun EcoSpreadsheetReader(uri: Uri, zoom: Float, ods: Boolean) {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val scope = rememberCoroutineScope()
     var book by remember(uri, ods) { mutableStateOf<SpreadsheetPreview.Book?>(null) }
+    var fingerprint by remember(uri, ods) { mutableStateOf<String?>(null) }
     var error by remember(uri, ods) { mutableStateOf<String?>(null) }
     var sheetIndex by remember(uri, ods) { mutableStateOf(0) }
     var page by remember(uri, ods) { mutableStateOf(0) }
-    var detail by remember(uri, ods) { mutableStateOf<Pair<String, String>?>(null) }
+    var detail by remember(uri, ods) { mutableStateOf<Pair<SheetCell, String>?>(null) }
+    val edits = remember(uri, ods) { mutableStateMapOf<SheetCell, XlsxEditor.Edit>() }
+    var editing by remember(uri, ods) { mutableStateOf(false) }
+    var editText by remember(uri, ods) { mutableStateOf("") }
+    var numeric by remember(uri, ods) { mutableStateOf(false) }
+    var status by remember(uri, ods) { mutableStateOf("") }
+    var busy by remember(uri, ods) { mutableStateOf(false) }
+    var pending by remember(uri, ods) { mutableStateOf<List<XlsxEditor.Edit>?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { target ->
+        val changes = pending
+        val expected = fingerprint
+        pending = null
+        if (target != null && changes != null && expected != null) {
+            if (target == uri) status = "Elija un destino distinto del original."
+            else {
+                busy = true
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val source = File.createTempFile("eco-xlsx-source-", ".xlsx", context.cacheDir)
+                            var result: File? = null
+                            try {
+                                require(snapshotXlsx(resolver, uri, source) == expected) { "El original cambió; vuelva a abrirlo antes de editar." }
+                                val staged = File.createTempFile("eco-xlsx-result-", ".xlsx", context.cacheDir)
+                                result = staged
+                                staged.outputStream().use { XlsxEditor.write(source, it, changes) }
+                                // Reopen the complete staged package before writing to the selected destination.
+                                staged.inputStream().use { SpreadsheetPreview.read(it, false) }
+                                (resolver.openOutputStream(target, "wt") ?: error("Sin acceso al destino")).use { out ->
+                                    staged.inputStream().use { it.copyTo(out) }
+                                }
+                            } finally { source.delete(); result?.delete() }
+                        }
+                        status = "Copia XLSX guardada. El original permanece intacto. Abra la copia para continuar; las fórmulas requieren recalcular."
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { status = "No se guardó una copia válida: " + (e.message ?: "Error") + ". Revise el destino, que puede estar vacío o incompleto." }
+                    finally { busy = false }
+                }
+            }
+        }
+    }
     LaunchedEffect(uri, ods) {
         try {
-            book = withContext(Dispatchers.IO) {
-                val input = resolver.openInputStream(uri) ?: error("Archivo inaccesible")
-                input.use { SpreadsheetPreview.read(it, ods) }
+            val loaded = withContext(Dispatchers.IO) {
+                if (ods) {
+                    val input = resolver.openInputStream(uri) ?: error("Archivo inaccesible")
+                    Pair(input.use { SpreadsheetPreview.read(it, true) }, null)
+                } else {
+                    val source = File.createTempFile("eco-xlsx-preview-", ".xlsx", context.cacheDir)
+                    try {
+                        val hash = snapshotXlsx(resolver, uri, source)
+                        Pair(source.inputStream().use { SpreadsheetPreview.read(it, false) }, hash)
+                    } finally { source.delete() }
+                }
             }
+            book = loaded.first
+            fingerprint = loaded.second
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -38,28 +105,71 @@ internal fun EcoSpreadsheetReader(uri: Uri, zoom: Float, ods: Boolean) {
         }
     }
     Text("EcoExcel · " + (if (ods) "ODS" else "XLSX"))
-    Text("Solo lectura · Valores sin formato; las fórmulas no se recalculan.")
+    Text(if (ods) "Solo lectura · Valores sin formato; las fórmulas no se recalculan."
+        else "Vista de valores sin formato. Edición acotada de celdas XLSX existentes; fórmulas, celdas combinadas y texto enriquecido protegidos.")
     val current = book
+    val locked = busy || pending != null
     if (error != null) {
         Text(error!!)
     } else if (current == null) {
         CircularProgressIndicator()
     } else {
+        if (!ods && fingerprint != null) {
+            if (!editing) OutlinedButton(enabled = !locked, onClick = { editing = true; status = "" }) { Text("Editar copia XLSX") }
+            else {
+                Text("Toque una celda para cambiar texto o número. No se crean celdas nuevas ni se recalculan fórmulas. Guarde antes de cerrar.")
+                Text("Cambios pendientes: ${edits.size}/256")
+                Button(enabled = !locked && edits.isNotEmpty(), onClick = {
+                    pending = edits.values.toList()
+                    try { save.launch("ECOOffice-editado.xlsx") }
+                    catch (e: Exception) { pending = null; status = e.message ?: "No se pudo abrir el selector" }
+                }) { Text("Guardar copia XLSX") }
+                TextButton(enabled = !locked, onClick = { edits.clear(); editing = false; status = "Cambios descartados" }) { Text("Descartar cambios") }
+            }
+        }
+        if (busy) CircularProgressIndicator()
+        if (status.isNotBlank()) Text(status)
         val sheet = current.sheets[sheetIndex]
         Text("Hoja ${sheetIndex + 1} de ${current.sheets.size}: ${sheet.name}")
         Row {
-            TextButton(enabled = sheetIndex > 0, onClick = { sheetIndex--; page = 0 }) { Text("Hoja anterior") }
-            TextButton(enabled = sheetIndex + 1 < current.sheets.size, onClick = { sheetIndex++; page = 0 }) { Text("Hoja siguiente") }
+            TextButton(enabled = sheetIndex > 0 && !locked, onClick = { sheetIndex--; page = 0 }) { Text("Hoja anterior") }
+            TextButton(enabled = sheetIndex + 1 < current.sheets.size && !locked, onClick = { sheetIndex++; page = 0 }) { Text("Hoja siguiente") }
         }
         if (current.truncated || sheet.truncated) {
-            Text("Vista parcial: máximo 16 hojas, 200 filas, 40 columnas y 2.000 caracteres por celda; presupuesto total limitado.")
+            Text("Vista parcial: máximo 16 hojas, 200 filas, 40 columnas y 2.000 caracteres por celda. Las partes no editadas se conservan.")
         }
-        detail?.let { (address, value) ->
-            AlertDialog(onDismissRequest = { detail = null }, title = { Text("Celda $address") },
-                text = { Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState())) {
-                    SelectionContainer { Text(value.ifEmpty { "Celda vacía" }) }
-                } },
-                confirmButton = { TextButton(onClick = { detail = null }) { Text("Cerrar") } })
+        detail?.let { (cell, value) ->
+            if (editing && !ods) {
+                AlertDialog(onDismissRequest = { detail = null }, title = { Text("Editar ${cell.address}") },
+                    text = {
+                        Column {
+                            Text("Los cambios se guardan como copia. Las celdas no compatibles serán rechazadas al guardar.")
+                            Row {
+                                TextButton(onClick = { numeric = false }) { Text(if (!numeric) "✓ Texto" else "Texto") }
+                                TextButton(onClick = { numeric = true }) { Text(if (numeric) "✓ Número" else "Número") }
+                            }
+                            OutlinedTextField(value = editText, onValueChange = { if (it.length <= 2000) editText = it },
+                                label = { Text(if (numeric) "Número (punto decimal)" else "Texto") }, maxLines = 6)
+                            if (edits.containsKey(cell)) TextButton(onClick = { edits.remove(cell); detail = null }) { Text("Quitar este cambio") }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = {
+                        try {
+                            require(edits.size < 256 || edits.containsKey(cell)) { "Máximo 256 cambios por copia" }
+                            val update = XlsxEditor.Edit(cell.sheet, cell.row, cell.column, editText, numeric)
+                            XlsxEditor.validateValue(update)
+                            edits[cell] = update
+                            status = ""; detail = null
+                        } catch (e: Exception) { status = e.message ?: "Valor inválido"; detail = null }
+                    }) { Text("Aplicar") } },
+                    dismissButton = { TextButton(onClick = { detail = null }) { Text("Cancelar") } })
+            } else {
+                AlertDialog(onDismissRequest = { detail = null }, title = { Text("Celda ${cell.address}") },
+                    text = { Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState())) {
+                        SelectionContainer { Text(value.ifEmpty { "Celda vacía" }) }
+                    } },
+                    confirmButton = { TextButton(onClick = { detail = null }) { Text("Cerrar") } })
+            }
         }
         val pageSize = 20
         val pages = ((sheet.rows.size + pageSize - 1) / pageSize).coerceAtLeast(1)
@@ -89,12 +199,14 @@ internal fun EcoSpreadsheetReader(uri: Uri, zoom: Float, ods: Boolean) {
                         Row {
                             Text((row + 1).toString(), Modifier.width(44.dp).padding(4.dp))
                             repeat(sheet.columns) { column ->
-                                val value = sheet.rows[row].getOrElse(column) { "" }
-                                val letter = if (column < 26) ('A' + column).toString() else "A" + ('A' + (column - 26))
+                                val cell = SheetCell(sheet.name, row, column)
+                                val change = edits[cell]
+                                val value = change?.value ?: sheet.rows[row].getOrElse(column) { "" }
                                 Text(value,
-                                    Modifier.width(cellWidth).border(0.5.dp, outline)
-                                        .clickable(onClickLabel = "Ver celda $letter${row + 1}") { detail = "$letter${row + 1}" to value }
-                                        .padding(4.dp),
+                                    Modifier.width(cellWidth).border(0.5.dp, if (change == null) outline else MaterialTheme.colorScheme.primary)
+                                        .clickable(enabled = !locked, onClickLabel = "Ver celda ${cell.address}") {
+                                            detail = cell to value; editText = value; numeric = change?.numeric ?: false
+                                        }.padding(4.dp),
                                     fontSize = (14f * zoom).sp, maxLines = 5)
                             }
                         }
