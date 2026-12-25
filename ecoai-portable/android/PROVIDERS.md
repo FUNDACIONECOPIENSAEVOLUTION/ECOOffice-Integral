@@ -1,0 +1,7 @@
+# ECOdot universal provider hub
+
+Design only. Three independent modes: official app/browser launch for existing subscriptions and live history; official API adapters with separately configured billing and credentials; user-selected local exports for offline history. No scraping, cookie extraction, password capture or silent cloud fallback. ChatGPT export: https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data ; billing: https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform ; Gemini export: https://support.google.com/gemini/answer/16920332 . No assumption of a consumer history sync API.
+
+Rust core: provider trait, cancellation, bounded streaming, explicit provider selection. Android Kotlin UI and Keystore-backed encryption for credentials; local SQLite FTS index with encrypted storage and no plaintext logs. Import via Storage Access Framework; validate sizes, archive paths and schema, deduplicate per provider/account/source ID; preserve original timestamps and provenance, never invent thread grouping. Treat imported text as untrusted data. Preview and explicit consent before sending any imported context to another provider. Support local deletion and export. No credentials or chat content in GitHub.
+
+Milestones: offline import fixtures and tests, Android app launcher, official API adapters with opt-in costs, local search, ARM64 benchmarks. Rattle remains experimental until exact toolchain is verified. No live account connection or Android build implemented yet.
