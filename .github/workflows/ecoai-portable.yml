@@ -1,0 +1,29 @@
+name: ECOAI Portable CI
+on:
+  push:
+    paths:
+      - 'ecoai-portable/**'
+      - '.github/workflows/ecoai-portable.yml'
+  pull_request:
+    paths:
+      - 'ecoai-portable/**'
+      - '.github/workflows/ecoai-portable.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ecoai-portable
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable test --manifest-path Cargo.toml
+      - run: cargo +stable build --release --manifest-path Cargo.toml
